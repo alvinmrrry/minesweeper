@@ -209,3 +209,67 @@ describe('visibleCellRange', () => {
     })
   })
 })
+
+describe('robustness regressions', () => {
+  it('centers the board instead of pushing it offscreen on tiny canvases with huge margins', () => {
+    const board: BoardSize = { rows: 9, cols: 9, cellSize: 28 }
+    const canvas = { width: 20, height: 20 }
+    const vp = clampViewport({ x: 0, y: 0, zoom: 0.08 }, canvas, board, 48)
+    const boardLen = 9 * 28 * vp.zoom
+    expect(vp.x).toBeCloseTo((boardLen - 20) / (2 * vp.zoom), 6)
+    expect(vp.y).toBeCloseTo((boardLen - 20) / (2 * vp.zoom), 6)
+    const left = -vp.x * vp.zoom
+    const top = -vp.y * vp.zoom
+    expect(left).toBeLessThan(20)
+    expect(left + boardLen).toBeGreaterThan(0)
+    expect(top).toBeLessThan(20)
+    expect(top + boardLen).toBeGreaterThan(0)
+  })
+
+  it('sanitizes NaN/Infinity/non-positive viewport fields in all helpers', () => {
+    const badViewports: Viewport[] = [
+      { x: NaN, y: 0, zoom: 1 },
+      { x: 0, y: Infinity, zoom: 1 },
+      { x: 0, y: 0, zoom: NaN },
+      { x: NaN, y: NaN, zoom: Infinity },
+      { x: Infinity, y: -Infinity, zoom: 0 },
+      { x: -5, y: 10, zoom: -2 },
+    ]
+    const canvas = { width: 280, height: 280 }
+    for (const vp of badViewports) {
+      const p = panBy(vp, 10, 20)
+      expect(Number.isFinite(p.x)).toBe(true)
+      expect(Number.isFinite(p.y)).toBe(true)
+      expect(Number.isFinite(p.zoom)).toBe(true)
+      expect(p.zoom).toBeGreaterThan(0)
+
+      const z = zoomAt(vp, 10, 20, 1.2)
+      expect(Number.isFinite(z.x)).toBe(true)
+      expect(Number.isFinite(z.y)).toBe(true)
+      expect(Number.isFinite(z.zoom)).toBe(true)
+
+      const b = boardToScreen(vp, 50, 60)
+      expect(Number.isFinite(b.x)).toBe(true)
+      expect(Number.isFinite(b.y)).toBe(true)
+
+      const sb = screenToBoard(vp, 10, 20)
+      expect(Number.isFinite(sb.x)).toBe(true)
+      expect(Number.isFinite(sb.y)).toBe(true)
+
+      const sc = screenToCell(vp, 10, 20, 28)
+      expect(Number.isInteger(sc.row)).toBe(true)
+      expect(Number.isInteger(sc.col)).toBe(true)
+
+      const range = visibleCellRange(vp, canvas, 16, 16, 28)
+      for (const value of [range.rowStart, range.rowEnd, range.colStart, range.colEnd]) {
+        expect(Number.isFinite(value)).toBe(true)
+      }
+
+      const clamped = clampViewport(vp, canvas, board16, 48)
+      expect(Number.isFinite(clamped.x)).toBe(true)
+      expect(Number.isFinite(clamped.y)).toBe(true)
+      expect(Number.isFinite(clamped.zoom)).toBe(true)
+      expect(clamped.zoom).toBeGreaterThan(0)
+    }
+  })
+})

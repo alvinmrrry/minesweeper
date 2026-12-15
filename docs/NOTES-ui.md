@@ -21,3 +21,16 @@
   `formatZoom` rounds `zoom * 100` and falls back to `"100%"` for non-finite input.
 - WebAudio blips were intentionally skipped (optional and adds autoplay/robustness risk).
 - Unit tests in `tests/ui.test.ts` cover only the pure helpers (Node env, no DOM).
+
+## QA polish changes (W5)
+- Added pure `normalizeResultSeconds(seconds)`: terminal results use one floored `>= 1` value for
+  the HUD timer, overlay detail and `recordResult`, so sub-1s wins show `用时 1 秒` / `最佳 1s`
+  instead of `0 秒` vs `1s`. Unit-tested.
+- Wheel handler ignores `deltaY === 0` (horizontal/trackpad noise) without calling `preventDefault`.
+- Window `resize` listener is registered alongside `ResizeObserver` so devicePixelRatio changes
+  (browser zoom / monitor move) refresh the canvas backing store even when the CSS box is unchanged.
+- DEV-only `window.__minesweeper` handle (inside `if (import.meta.env.DEV)`): `getState`, `getCell`,
+  `getGame`, `getRenderer`, `restart`, `startPreset`, `debugWin`, `debugLose`. It is stripped from
+  production builds (verified with `grep` on `dist/`).
+- `index.html`: favicon link plus small a11y attributes (`aria-label` on zoom/fit buttons,
+  `role="application"` + fallback text on canvas, `role="status" aria-live="polite"` on toast).

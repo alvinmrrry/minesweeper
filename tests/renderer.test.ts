@@ -1,10 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createGame } from '../src/core/board'
 import {
+  BoardRenderer,
   chooseNumberFontSize,
+  MIN_BEVEL_CELL_PX,
   MIN_DETAIL_CELL_PX,
   MIN_GRID_CELL_PX,
   MIN_TEXT_CELL_PX,
   NUMBER_FONT_RATIO,
+  shouldDrawBevel,
   shouldDrawFlagDetail,
   shouldDrawGrid,
   shouldDrawMineDetail,
@@ -73,6 +77,15 @@ describe('renderer LOD helpers', () => {
     expect(shouldDrawGrid(MIN_GRID_CELL_PX - 0.01)).toBe(false)
     expect(shouldDrawGrid(NaN)).toBe(false)
   })
+
+  it('switches tiny hidden tiles from beveled relief to a flat fill + grid', () => {
+    expect(MIN_BEVEL_CELL_PX).toBe(8)
+    expect(shouldDrawBevel(28)).toBe(true)
+    expect(shouldDrawBevel(MIN_BEVEL_CELL_PX)).toBe(true)
+    expect(shouldDrawBevel(MIN_BEVEL_CELL_PX - 0.01)).toBe(false)
+    expect(shouldDrawBevel(NaN)).toBe(false)
+    expect(shouldDrawBevel(0)).toBe(false)
+  })
 })
 
 describe('theme completeness', () => {
@@ -114,5 +127,70 @@ describe('theme completeness', () => {
     const keys = Object.keys(NUMBER_COLORS)
     expect(keys).toHaveLength(8)
     expect(new Set(Object.values(NUMBER_COLORS)).size).toBe(8)
+  })
+})
+
+describe('BoardRenderer resize fallback (regression)', () => {
+  const originalWindow = (globalThis as { window?: unknown }).window
+  afterEach(() => {
+    if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window
+    else (globalThis as { window?: unknown }).window = originalWindow
+  })
+
+  it('does not inflate the backing store when CSS size is 0 and dpr > 1', () => {
+    ;(globalThis as { window?: unknown }).window = { devicePixelRatio: 2 }
+    const ctx = { setTransform() {} }
+    const canvas = {
+      clientWidth: 0,
+      clientHeight: 0,
+      width: 1600,
+      height: 1200,
+      getContext: () => ctx,
+    } as unknown as HTMLCanvasElement
+    const renderer = new BoardRenderer(canvas, { cellSize: 28 })
+    for (let i = 0; i < 5; i++) renderer.resize()
+    expect(canvas.width).toBe(1600)
+    expect(canvas.height).toBe(1200)
+
+    const mutable = canvas as unknown as { clientWidth: number; clientHeight: number }
+    mutable.clientWidth = 800
+    mutable.clientHeight = 600
+    renderer.resize()
+    expect(canvas.width).toBe(1600)
+    expect(canvas.height).toBe(1200)
+    renderer.destroy()
+  })
+
+  it('re-fits on resize while fitted, then preserves user zoom/pan after manual zoom', () => {
+    ;(globalThis as { window?: unknown }).window = { devicePixelRatio: 2 }
+    const ctx = { setTransform() {} }
+    const canvas = {
+      clientWidth: 1200,
+      clientHeight: 600,
+      width: 2400,
+      height: 1200,
+      getContext: () => ctx,
+    } as unknown as HTMLCanvasElement
+    const renderer = new BoardRenderer(canvas, { cellSize: 28 })
+    renderer.setGame(createGame({ rows: 16, cols: 16, mines: 40 }, 1))
+    renderer.fit()
+    expect(renderer.getViewport().zoom).toBe(1)
+
+    const mutable = canvas as unknown as { clientWidth: number; clientHeight: number }
+    mutable.clientWidth = 480
+    mutable.clientHeight = 600
+    renderer.resize()
+    const narrow = renderer.getViewport()
+    // 480 - 2*24 padding = 432 available for the 448px board.
+    expect(narrow.zoom).toBeCloseTo(432 / 448, 6)
+    expect(-narrow.x * narrow.zoom).toBeCloseTo(24, 5)
+
+    renderer.zoomBy(1.5)
+    const zoomed = renderer.getViewport().zoom
+    mutable.clientWidth = 800
+    mutable.clientHeight = 600
+    renderer.resize()
+    expect(renderer.getViewport().zoom).toBeCloseTo(zoomed, 8)
+    renderer.destroy()
   })
 })

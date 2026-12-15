@@ -6,8 +6,7 @@
  * Only draws visible cells (culling via visibleCellRange) so the 100x100 board stays fast.
  */
 import { CELL_SIZE } from '../core/constants'
-import { getAdjacent, getCellMine, getCellVisual } from '../core/board'
-import type { GameState } from '../core/types'
+import { FLAG_FLAGGED, FLAG_MINE, FLAG_REVEALED, type GameState } from '../core/types'
 import { numberColor, THEME } from './theme'
 import {
   boardToScreen,
@@ -45,6 +44,8 @@ export const MIN_TEXT_CELL_PX = 7
 export const MIN_DETAIL_CELL_PX = 8
 /** Below this cell size, skip per-cell grid/inset lines (LOD). */
 export const MIN_GRID_CELL_PX = 9
+/** Below this cell size, replace 5-rect beveled hidden tiles with a fill + thin grid (LOD). */
+export const MIN_BEVEL_CELL_PX = 8
 
 /** Font size in CSS px for a cell drawn at `cellPx` screen px. 0 for invalid input. */
 export function chooseNumberFontSize(cellPx: number): number {
@@ -69,6 +70,11 @@ export function shouldDrawMineDetail(cellPx: number): boolean {
 /** Whether revealed cells get the subtle inset grid line at this cell size. */
 export function shouldDrawGrid(cellPx: number): boolean {
   return Number.isFinite(cellPx) && cellPx >= MIN_GRID_CELL_PX
+}
+
+/** Whether hidden tiles get the classic beveled relief (skipped when cells are tiny). */
+export function shouldDrawBevel(cellPx: number): boolean {
+  return Number.isFinite(cellPx) && cellPx >= MIN_BEVEL_CELL_PX
 }
 
 /* -------------------------------------------------------------------------- */
@@ -134,34 +140,6 @@ function drawHiddenTile(
     ctx.fillStyle = THEME.hiddenDark
     ctx.fillRect(x, y + h - bh, w, bh)
     ctx.fillRect(x + w - bw, y, bw, h)
-  }
-}
-
-function drawRevealedCell(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  adjacent: number,
-  drawText: boolean,
-  drawGrid: boolean,
-): void {
-  ctx.fillStyle = THEME.revealedFill
-  ctx.fillRect(x, y, w, h)
-
-  if (drawGrid) {
-    ctx.fillStyle = THEME.revealedLine
-    ctx.fillRect(x, y + h - 1, w, 1)
-    ctx.fillRect(x + w - 1, y, 1, h)
-  }
-
-  if (adjacent > 0 && drawText) {
-    ctx.fillStyle = numberColor(adjacent)
-    const label = NUMBER_TEXT[adjacent] ?? String(adjacent)
-    const cx = Math.round(x + w / 2)
-    const cy = Math.round(y + h / 2)
-    ctx.fillText(label, cx, cy)
   }
 }
 
@@ -325,6 +303,8 @@ export class BoardRenderer {
   private cssHeight = 600
   private dpr = 1
   private destroyed = false
+  /** True while the viewport is the automatic whole-board fit (re-fit on resize). */
+  private isFitted = true
 
   // Reused scratch objects/arrays to avoid per-render/per-cell allocations.
   private readonly canvasSize: Size = { width: 800, height: 600 }
@@ -357,7 +337,7 @@ export class BoardRenderer {
 
   setViewport(vp: Viewport): void {
     if (this.destroyed) return
-    this.commitViewport(vp, Boolean(this.game))
+    if (this.commitViewport(vp, Boolean(this.game))) this.isFitted = false
   }
 
   /** Fit the whole board into the canvas. */
@@ -365,10 +345,12 @@ export class BoardRenderer {
     if (this.destroyed) return
     if (!this.game) {
       this.commitViewport({ x: 0, y: 0, zoom: 1 }, false)
+      this.isFitted = true
       return
     }
     const fitted = fitViewport(this.canvasSizeRef(), this.boardSizeRef(), FIT_PADDING)
     this.commitViewport(fitted, true)
+    this.isFitted = true
   }
 
   /** Sync canvas backing store to CSS size * devicePixelRatio and clamp/re-fit as appropriate. */
@@ -376,16 +358,22 @@ export class BoardRenderer {
     if (this.destroyed) return
     const canvas = this.canvas
 
-    // CSS size: prefer layout size, otherwise canvas attribute size, otherwise 800x600.
-    let cssW = canvas.clientWidth
-    let cssH = canvas.clientHeight
-    if (!(cssW > 0) || !Number.isFinite(cssW)) cssW = canvas.width
-    if (!(cssH > 0) || !Number.isFinite(cssH)) cssH = canvas.height
-    if (!(cssW > 0) || !Number.isFinite(cssW)) cssW = 800
-    if (!(cssH > 0) || !Number.isFinite(cssH)) cssH = 600
-
     const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio : 1
     const dpr = Number.isFinite(rawDpr) && rawDpr > 0 ? rawDpr : 1
+
+    // CSS size: prefer layout size. When layout size is unavailable, the canvas
+    // backing-store attributes are already DPR-scaled, so divide by dpr before
+    // feeding them back as CSS size (otherwise repeated resize() inflates them).
+    let cssW = canvas.clientWidth
+    let cssH = canvas.clientHeight
+    if (!(cssW > 0) || !Number.isFinite(cssW)) {
+      cssW = canvas.width > 0 && Number.isFinite(canvas.width) ? canvas.width / dpr : 800
+    }
+    if (!(cssH > 0) || !Number.isFinite(cssH)) {
+      cssH = canvas.height > 0 && Number.isFinite(canvas.height) ? canvas.height / dpr : 600
+    }
+    if (!(cssW > 0) || !Number.isFinite(cssW)) cssW = 800
+    if (!(cssH > 0) || !Number.isFinite(cssH)) cssH = 600
 
     this.cssWidth = cssW
     this.cssHeight = cssH
@@ -400,9 +388,14 @@ export class BoardRenderer {
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     }
 
-    // Keep the existing zoom/pan; only clamp it to the new canvas/board.
-    // If there is no game yet, keep the current viewport as-is (sanitized).
-    this.commitViewport(this.viewport, Boolean(this.game))
+    // While the viewport is still the automatic fit, re-fit to the new canvas size
+    // (keeps the board fully visible on narrow/mobile resize). Once the user has
+    // zoomed or panned, preserve their transform and only clamp it.
+    if (this.game && this.isFitted) {
+      this.fit()
+    } else {
+      this.commitViewport(this.viewport, Boolean(this.game))
+    }
   }
 
   /** Zoom around an anchor screen point (defaults to canvas center). Applies clampViewport. */
@@ -418,7 +411,7 @@ export class BoardRenderer {
         ? anchorScreenY
         : this.cssHeight / 2
     const zoomed = zoomAt(this.viewport, ax, ay, factor)
-    this.commitViewport(zoomed, true)
+    if (this.commitViewport(zoomed, true)) this.isFitted = false
   }
 
   /** Pan by screen-pixel delta. Applies clampViewport. */
@@ -427,7 +420,7 @@ export class BoardRenderer {
     const dx = Number.isFinite(dxScreen) ? dxScreen : 0
     const dy = Number.isFinite(dyScreen) ? dyScreen : 0
     const panned = panViewportBy(this.viewport, dx, dy)
-    this.commitViewport(panned, true)
+    if (this.commitViewport(panned, true)) this.isFitted = false
   }
 
   /** Cell under screen point, or null when outside the board. */
@@ -537,6 +530,7 @@ export class BoardRenderer {
 
     const drawText = shouldDrawText(cellPx)
     const drawGrid = shouldDrawGrid(cellPx)
+    const drawBevel = shouldDrawBevel(cellPx)
     const flagDetail = shouldDrawFlagDetail(cellPx)
     const mineDetail = shouldDrawMineDetail(cellPx)
 
@@ -569,37 +563,221 @@ export class BoardRenderer {
     const pressedActive = pointerInBounds && !!pointer?.pressed
     const chordActive = pointerInBounds && !!pointer?.chord
 
+    const cells = game.cells
+    const adjacent = game.adjacent
+    const bevelBase = Math.max(1, Math.floor(cellPx * 0.12))
+    const pressedHidden =
+      pressedActive &&
+      pointerRow >= rowStart &&
+      pointerRow < rowEnd &&
+      pointerCol >= colStart &&
+      pointerCol < colEnd &&
+      !(cells[pointerRow * cols + pointerCol] & FLAG_REVEALED)
+
+    // Batched tile passes: draw all hidden/flagged tiles grouped by fill style so the
+    // 10,000-cell giant board at fit zoom does not switch fillStyle per cell.
+    ctx.fillStyle = THEME.hiddenFill
     for (let ri = 0; ri < rowCount; ri++) {
       const row = rowStart + ri
       const y0 = this.yEdges[ri]
-      const y1 = this.yEdges[ri + 1]
-      const h = y1 - y0
+      const h = this.yEdges[ri + 1] - y0
       if (h <= 0) continue
+      const rowBase = row * cols
+      for (let ci = 0; ci < colCount; ci++) {
+        const col = colStart + ci
+        const bits = cells[rowBase + col]
+        if (bits & FLAG_REVEALED) continue
+        if (pressedHidden && row === pointerRow && col === pointerCol) continue
+        const x0 = this.xEdges[ci]
+        const w = this.xEdges[ci + 1] - x0
+        if (w <= 0) continue
+        ctx.fillRect(x0, y0, w, h)
+      }
+    }
 
+    if (drawBevel) {
+      ctx.fillStyle = THEME.hiddenLight
+      for (let ri = 0; ri < rowCount; ri++) {
+        const row = rowStart + ri
+        const y0 = this.yEdges[ri]
+        const h = this.yEdges[ri + 1] - y0
+        if (h <= 0) continue
+        const rowBase = row * cols
+        for (let ci = 0; ci < colCount; ci++) {
+          const col = colStart + ci
+          const bits = cells[rowBase + col]
+          if (bits & FLAG_REVEALED) continue
+          if (pressedHidden && row === pointerRow && col === pointerCol) continue
+          const x0 = this.xEdges[ci]
+          const w = this.xEdges[ci + 1] - x0
+          if (w <= 0) continue
+          const minDim = w < h ? w : h
+          const maxBevel = Math.floor((minDim - 1) / 2)
+          let bevel = bevelBase
+          if (maxBevel < 1) bevel = 1
+          else if (bevel > maxBevel) bevel = maxBevel
+          ctx.fillRect(x0, y0, w, Math.min(bevel, h))
+          ctx.fillRect(x0, y0, Math.min(bevel, w), h)
+        }
+      }
+
+      ctx.fillStyle = THEME.hiddenDark
+      for (let ri = 0; ri < rowCount; ri++) {
+        const row = rowStart + ri
+        const y0 = this.yEdges[ri]
+        const h = this.yEdges[ri + 1] - y0
+        if (h <= 0) continue
+        const rowBase = row * cols
+        for (let ci = 0; ci < colCount; ci++) {
+          const col = colStart + ci
+          const bits = cells[rowBase + col]
+          if (bits & FLAG_REVEALED) continue
+          if (pressedHidden && row === pointerRow && col === pointerCol) continue
+          const x0 = this.xEdges[ci]
+          const w = this.xEdges[ci + 1] - x0
+          if (w <= 0) continue
+          const minDim = w < h ? w : h
+          const maxBevel = Math.floor((minDim - 1) / 2)
+          let bevel = bevelBase
+          if (maxBevel < 1) bevel = 1
+          else if (bevel > maxBevel) bevel = maxBevel
+          const bw = Math.min(bevel, w)
+          const bh = Math.min(bevel, h)
+          ctx.fillRect(x0, y0 + h - bh, w, bh)
+          ctx.fillRect(x0 + w - bw, y0, bw, h)
+        }
+      }
+    } else if (cellPx >= 3) {
+      // Tiny cells: a 1px grid separates tiles far more cheaply than 4 bevel rects.
+      ctx.fillStyle = THEME.hiddenDark
+      for (let ri = 0; ri < rowCount; ri++) {
+        const row = rowStart + ri
+        const y0 = this.yEdges[ri]
+        const h = this.yEdges[ri + 1] - y0
+        if (h <= 0) continue
+        const rowBase = row * cols
+        for (let ci = 0; ci < colCount; ci++) {
+          const col = colStart + ci
+          const bits = cells[rowBase + col]
+          if (bits & FLAG_REVEALED) continue
+          if (pressedHidden && row === pointerRow && col === pointerCol) continue
+          const x0 = this.xEdges[ci]
+          const w = this.xEdges[ci + 1] - x0
+          if (w <= 0) continue
+          ctx.fillRect(x0, y0 + h - 1, w, 1)
+          ctx.fillRect(x0 + w - 1, y0, 1, h)
+        }
+      }
+    }
+
+    if (pressedHidden) {
+      const ri = pointerRow - rowStart
+      const ci = pointerCol - colStart
+      const x0 = this.xEdges[ci]
+      const y0 = this.yEdges[ri]
+      const w = this.xEdges[ci + 1] - x0
+      const h = this.yEdges[ri + 1] - y0
+      if (w > 0 && h > 0) drawHiddenTile(ctx, x0, y0, w, h, cellPx, true)
+    }
+
+    // Revealed cell backgrounds (normal + exploded mine background on loss).
+    ctx.fillStyle = THEME.revealedFill
+    for (let ri = 0; ri < rowCount; ri++) {
+      const row = rowStart + ri
+      const y0 = this.yEdges[ri]
+      const h = this.yEdges[ri + 1] - y0
+      if (h <= 0) continue
+      const rowBase = row * cols
+      for (let ci = 0; ci < colCount; ci++) {
+        const col = colStart + ci
+        const bits = cells[rowBase + col]
+        if (!(bits & FLAG_REVEALED)) continue
+        if (lost && bits & FLAG_MINE) continue
+        const x0 = this.xEdges[ci]
+        const w = this.xEdges[ci + 1] - x0
+        if (w <= 0) continue
+        ctx.fillRect(x0, y0, w, h)
+      }
+    }
+    if (lost) {
+      ctx.fillStyle = THEME.mineExplodedBg
+      for (let ri = 0; ri < rowCount; ri++) {
+        const row = rowStart + ri
+        const y0 = this.yEdges[ri]
+        const h = this.yEdges[ri + 1] - y0
+        if (h <= 0) continue
+        const rowBase = row * cols
+        for (let ci = 0; ci < colCount; ci++) {
+          const col = colStart + ci
+          const bits = cells[rowBase + col]
+          if (!(bits & FLAG_REVEALED) || !(bits & FLAG_MINE)) continue
+          const x0 = this.xEdges[ci]
+          const w = this.xEdges[ci + 1] - x0
+          if (w <= 0) continue
+          ctx.fillRect(x0, y0, w, h)
+        }
+      }
+    }
+
+    if (drawGrid) {
+      ctx.fillStyle = THEME.revealedLine
+      for (let ri = 0; ri < rowCount; ri++) {
+        const row = rowStart + ri
+        const y0 = this.yEdges[ri]
+        const h = this.yEdges[ri + 1] - y0
+        if (h <= 0) continue
+        const rowBase = row * cols
+        for (let ci = 0; ci < colCount; ci++) {
+          const col = colStart + ci
+          const bits = cells[rowBase + col]
+          if (!(bits & FLAG_REVEALED)) continue
+          if (lost && bits & FLAG_MINE) continue
+          const x0 = this.xEdges[ci]
+          const w = this.xEdges[ci + 1] - x0
+          if (w <= 0) continue
+          ctx.fillRect(x0, y0 + h - 1, w, 1)
+          ctx.fillRect(x0 + w - 1, y0, 1, h)
+        }
+      }
+    }
+
+    // Glyphs, numbers and pointer highlights.
+    for (let ri = 0; ri < rowCount; ri++) {
+      const row = rowStart + ri
+      const y0 = this.yEdges[ri]
+      const h = this.yEdges[ri + 1] - y0
+      if (h <= 0) continue
+      const rowBase = row * cols
       const chordRow = chordActive && Math.abs(row - pointerRow) <= 1
       const isPointerRow = row === pointerRow
 
       for (let ci = 0; ci < colCount; ci++) {
         const col = colStart + ci
+        const idx = rowBase + col
+        const bits = cells[idx]
         const x0 = this.xEdges[ci]
-        const x1 = this.xEdges[ci + 1]
-        const w = x1 - x0
+        const w = this.xEdges[ci + 1] - x0
         if (w <= 0) continue
 
-        const visual = getCellVisual(game, row, col)
+        const visualRevealed = (bits & FLAG_REVEALED) !== 0
         const isHovered = hoverActive && isPointerRow && col === pointerCol
         const isPressed = pressedActive && isHovered
         const isChord =
           chordRow && (col === pointerCol || col === pointerCol - 1 || col === pointerCol + 1)
 
-        if (visual === 'hidden') {
-          drawHiddenTile(ctx, x0, y0, w, h, cellPx, isPressed)
-          if (lost && getCellMine(game, row, col)) {
-            drawMineGlyph(ctx, x0, y0, w, h, mineDetail, false)
+        if (visualRevealed) {
+          if (lost && bits & FLAG_MINE) {
+            drawMineGlyph(ctx, x0, y0, w, h, mineDetail, true)
+          } else {
+            const adj = adjacent[idx]
+            if (adj > 0 && drawText) {
+              ctx.fillStyle = numberColor(adj)
+              const label = NUMBER_TEXT[adj] ?? String(adj)
+              ctx.fillText(label, Math.round(x0 + w / 2), Math.round(y0 + h / 2))
+            }
           }
-        } else if (visual === 'flagged') {
-          drawHiddenTile(ctx, x0, y0, w, h, cellPx, isPressed)
-          if (lost && !getCellMine(game, row, col)) {
+        } else if (bits & FLAG_FLAGGED) {
+          if (lost && !(bits & FLAG_MINE)) {
             ctx.fillStyle = THEME.wrongFlagBg
             ctx.fillRect(x0, y0, w, h)
             drawFlagGlyph(ctx, x0, y0, w, h, flagDetail)
@@ -607,16 +785,8 @@ export class BoardRenderer {
           } else {
             drawFlagGlyph(ctx, x0, y0, w, h, flagDetail)
           }
-        } else {
-          // revealed
-          if (lost && getCellMine(game, row, col)) {
-            ctx.fillStyle = THEME.mineExplodedBg
-            ctx.fillRect(x0, y0, w, h)
-            drawMineGlyph(ctx, x0, y0, w, h, mineDetail, true)
-          } else {
-            const adjacent = getAdjacent(game, row, col)
-            drawRevealedCell(ctx, x0, y0, w, h, adjacent, drawText, drawGrid)
-          }
+        } else if (lost && bits & FLAG_MINE) {
+          drawMineGlyph(ctx, x0, y0, w, h, mineDetail, false)
         }
 
         if (isChord) {
@@ -624,7 +794,7 @@ export class BoardRenderer {
           ctx.fillRect(x0, y0, w, h)
         }
         if (isHovered && !isPressed) {
-          ctx.fillStyle = visual === 'revealed' ? THEME.revealedHover : THEME.hoverOverlay
+          ctx.fillStyle = visualRevealed ? THEME.revealedHover : THEME.hoverOverlay
           ctx.fillRect(x0, y0, w, h)
         }
       }

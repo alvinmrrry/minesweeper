@@ -24,13 +24,18 @@ import {
 import {
   chordCell,
   createGame,
+  getAdjacent,
+  getCellMine,
+  getCellVisual,
   isInBounds,
+  placeMines,
   remainingMines,
   revealCell,
   toggleFlag,
 } from '../core/board'
 import { loadStats, recordResult, saveStats } from '../core/storage'
 import type { GameState, PresetId, StatsState } from '../core/types'
+import { FLAG_FLAGGED } from '../core/types'
 import { BoardRenderer, type PointerState } from '../render/renderer'
 
 /**
@@ -66,6 +71,14 @@ export function formatTimer(seconds: number): string {
 export function formatZoom(zoom: number): string {
   const value = Number.isFinite(zoom) ? zoom : 1
   return `${Math.round(value * 100)}%`
+}
+
+/**
+ * Normalize a finished game's elapsed seconds for HUD, overlay and stats.
+ * Pure helper (unit-tested): finite input floors, non-finite -> 0, clamped to >= 1s.
+ */
+export function normalizeResultSeconds(seconds: number): number {
+  return Math.max(1, Math.floor(Number.isFinite(seconds) ? seconds : 0))
 }
 
 interface Cell {
@@ -291,9 +304,11 @@ export function startApp(): void {
     let elapsedSeconds = timerElapsed
     if (timerRunning) {
       elapsedSeconds = Math.max(0, (performance.now() - timerStartPerf) / 1000)
-      timerElapsed = Math.floor(elapsedSeconds)
       timerRunning = false
     }
+    // One normalized result time drives HUD, overlay and stats (recordResult also clamps to >= 1s).
+    const resultSeconds = normalizeResultSeconds(elapsedSeconds)
+    timerElapsed = resultSeconds
     timerEl.textContent = formatTimer(timerElapsed)
 
     const before = loadStats()
@@ -302,7 +317,7 @@ export function startApp(): void {
       before,
       currentPresetId,
       status === 'won' ? 'won' : 'lost',
-      elapsedSeconds,
+      resultSeconds,
     )
     saveStats(stats)
     const best = stats.best[currentPresetId]
@@ -566,6 +581,7 @@ export function startApp(): void {
   canvas.addEventListener(
     'wheel',
     (e: WheelEvent) => {
+      if (e.deltaY === 0) return
       e.preventDefault()
       const rect = canvas.getBoundingClientRect()
       const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12
@@ -661,15 +677,102 @@ export function startApp(): void {
     updateZoomLabel()
     render()
   }
+  // Window resize also catches devicePixelRatio changes (browser zoom / monitor move)
+  // that do not change the CSS box size, while ResizeObserver catches layout-only changes.
+  window.addEventListener('resize', handleResize)
   if (typeof ResizeObserver !== 'undefined') {
     const observer = new ResizeObserver(() => handleResize())
     observer.observe(boardWrap)
-  } else {
-    window.addEventListener('resize', handleResize)
   }
 
   // Single timer interval for the app's lifetime; restarts only reset the state it reads.
   window.setInterval(tickTimer, 100)
 
   startNewGame(currentPresetId)
+
+  // DEV-only inspection/automation handle for browser QA (stripped from production builds).
+  if (import.meta.env.DEV) {
+    const getState = () => ({
+      rows: game.config.rows,
+      cols: game.config.cols,
+      mines: game.config.mines,
+      status: game.status,
+      seed: game.seed,
+      minesPlaced: game.minesPlaced,
+      revealedCount: game.revealedCount,
+      flagCount: game.flagCount,
+      remainingMines: remainingMines(game),
+      version: game.version,
+      timerElapsed,
+      timerRunning,
+      presetId: currentPresetId,
+      viewport: renderer.getViewport(),
+      zoomLabel: zoomLabelEl.textContent,
+      mineCounter: mineCounterEl.textContent,
+      timerText: timerEl.textContent,
+      bestTime: bestTimeEl.textContent,
+      overlayHidden: overlayEl.hidden,
+      overlayTitle: overlayTitleEl.textContent,
+      overlayDetail: overlayDetailEl.textContent,
+      toastHidden: toastEl.hidden,
+      toastText: toastEl.textContent,
+    })
+    const getCell = (row: number, col: number) => ({
+      visual: getCellVisual(game, row, col),
+      mine: getCellMine(game, row, col),
+      adjacent: getAdjacent(game, row, col),
+      flagged: isInBounds(game, row, col)
+        ? (game.cells[row * game.config.cols + col] & FLAG_FLAGGED) !== 0
+        : false,
+    })
+    const statusNow = (): GameState['status'] => game.status
+    const debugWin = (): boolean => {
+      if (statusNow() === 'won' || statusNow() === 'lost') return false
+      if (!game.minesPlaced) {
+        if (isInBounds(game, 0, 0) && !getCellMine(game, 0, 0)) {
+          revealAt({ row: 0, col: 0 })
+        } else {
+          placeMines(game, 0, 0)
+          afterMutation()
+        }
+      }
+      const rows = game.config.rows
+      const cols = game.config.cols
+      for (let r = 0; r < rows && statusNow() === 'playing'; r++) {
+        for (let c = 0; c < cols && statusNow() === 'playing'; c++) {
+          if (!getCellMine(game, r, c)) revealCell(game, r, c)
+        }
+      }
+      afterMutation()
+      return statusNow() === 'won'
+    }
+    const debugLose = (): boolean => {
+      if (statusNow() === 'won' || statusNow() === 'lost') return false
+      if (!game.minesPlaced) revealAt({ row: 0, col: 0 })
+      if (statusNow() === 'lost') return true
+      const rows = game.config.rows
+      const cols = game.config.cols
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (getCellMine(game, r, c)) {
+            revealCell(game, r, c)
+            afterMutation()
+            return statusNow() === 'lost'
+          }
+        }
+      }
+      return false
+    }
+    const hook = {
+      getState,
+      getCell,
+      getGame: () => game,
+      getRenderer: () => renderer,
+      restart: () => startNewGame(currentPresetId),
+      startPreset: (id: PresetId) => startNewGame(id),
+      debugWin,
+      debugLose,
+    }
+    ;(window as unknown as Record<string, unknown>).__minesweeper = hook
+  }
 }
