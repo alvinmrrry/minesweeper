@@ -1,0 +1,50 @@
+/* OWNER: W3 (ui-controller). Replace with the real retro-modern minesweeper theme. */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: #0b1220;
+  color: #e2e8f0;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+#toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: #111a2e;
+  border-bottom: 1px solid #1e293b;
+}
+
+#board-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+#board {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 6, 23, 0.6);
+}
+
+#overlay[hidden] {
+  display: none;
+}
