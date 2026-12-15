@@ -10,7 +10,7 @@ export const PRESETS: Preset[] = [
   { id: 'giant', name: '巨型 100×100', rows: 100, cols: 100, mines: 2000 },
 ]
 
-export const DEFAULT_PRESET_ID: PresetId = 'giant'
+export const DEFAULT_PRESET_ID: PresetId = 'medium'
 
 /** Default board-space cell size in px at zoom 1. */
 export const CELL_SIZE = 28

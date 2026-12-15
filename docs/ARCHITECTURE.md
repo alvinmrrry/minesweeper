@@ -1,6 +1,6 @@
 # Minesweeper (100×100) — Architecture & Parallel-Development Contract
 
-A classic Minesweeper with a **100×100 (10,000-cell) giant board** plus classic presets.
+A classic Minesweeper with a **16×16 (40 mines) default board**, classic presets, and an optional **100×100 (10,000-cell) giant board**.
 **TypeScript + Vite + Canvas 2D**, zero runtime dependencies. Pure core logic in `src/core/`
 (no DOM), pure viewport math in `src/render/viewport.ts`, Canvas rendering in
 `src/render/renderer.ts`, DOM/input/HUD in `src/ui/controller.ts`.
@@ -83,7 +83,7 @@ clamping overlap margins, degenerate canvas sizes.
 `overlay-detail`, `overlay-restart`, `toast`, `best-time`). Also export pure helpers
 `formatMineCounter(n)`, `formatTimer(seconds)`, `formatZoom(zoom)` and unit-test them.
 
-- Read initial preset from `?preset=easy|medium|expert|giant` (default `DEFAULT_PRESET_ID` = giant 100×100).
+- Read initial preset from `?preset=easy|medium|expert|giant` (default `DEFAULT_PRESET_ID` = medium 16×16 / 40 mines).
 - Create preset buttons in `#presets` from `PRESETS` with active state; switching preset starts a new game + `renderer.fit()`.
 - Restart button / `R` / overlay restart: new game (fresh random seed) of the current preset, timer reset, fit view, overlay hidden, focus/face reset 🙂.
 - Input (mouse, desktop; touch optional nice-to-have):

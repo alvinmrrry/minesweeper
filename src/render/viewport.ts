@@ -1,5 +1,6 @@
 /**
- * Pure viewport / coordinate math for the board canvas. OWNER: W4 (viewport-math, local qwen3).
+ * Pure viewport / coordinate math for the board canvas. OWNER: implemented by lead after W4
+ * (local qwen3-8b) hit its context/output limits; contract frozen from Phase 0.
  * No DOM access — everything is plain numbers, unit-testable in Node.
  *
  * Coordinate model:
@@ -33,34 +34,61 @@ export interface BoardSize {
 export const MIN_ZOOM = 0.08
 export const MAX_ZOOM = 3
 
+function finiteOr(value: number, fallback: number): number {
+  return Number.isFinite(value) ? value : fallback
+}
+
+function clampNum(value: number, min: number, max: number): number {
+  return value < min ? min : value > max ? max : value
+}
+
 /** Clamp zoom into [MIN_ZOOM, MAX_ZOOM]. NaN -> 1. */
 export function clampZoom(zoom: number): number {
-  // TODO(W4)
-  return zoom
+  if (Number.isNaN(zoom)) return 1
+  if (!Number.isFinite(zoom)) return zoom > 0 ? MAX_ZOOM : MIN_ZOOM
+  return clampNum(zoom, MIN_ZOOM, MAX_ZOOM)
 }
 
 /**
  * Fits the entire board inside the canvas, centered, with `padding` screen px on each side
  * (default 24). Zoom = clampZoom(min((width - 2*pad) / boardW, (height - 2*pad) / boardH)),
- * never greater than 1. The resulting board is centered horizontally and vertically:
- * screen offset of board origin = ((width - boardW*zoom)/2, (height - boardH*zoom)/2),
- * so vp.x = -offsetX / zoom, vp.y = -offsetY / zoom.
- * Degenerate canvas sizes (<= 0) must still return a finite viewport (fall back to zoom MIN_ZOOM, x/y 0).
+ * never greater than 1. Degenerate canvas/board sizes fall back to a finite viewport.
  */
 export function fitViewport(
   canvas: Size,
   board: BoardSize,
   padding: number = 24,
 ): Viewport {
-  // TODO(W4)
-  return { x: 0, y: 0, zoom: 1 }
+  const cw = finiteOr(canvas?.width, 0)
+  const ch = finiteOr(canvas?.height, 0)
+  const boardW = finiteOr(board?.cols, 0) * finiteOr(board?.cellSize, 0)
+  const boardH = finiteOr(board?.rows, 0) * finiteOr(board?.cellSize, 0)
+  const pad = Math.max(0, finiteOr(padding, 24))
+
+  if (cw <= 0 || ch <= 0 || boardW <= 0 || boardH <= 0) {
+    return { x: 0, y: 0, zoom: MIN_ZOOM }
+  }
+
+  const availW = cw - 2 * pad
+  const availH = ch - 2 * pad
+  if (availW <= 0 || availH <= 0) {
+    const zoom = MIN_ZOOM
+    return {
+      x: (boardW - cw / zoom) / 2,
+      y: (boardH - ch / zoom) / 2,
+      zoom,
+    }
+  }
+
+  const zoom = clampZoom(Math.min(1, availW / boardW, availH / boardH))
+  const offsetX = (cw - boardW * zoom) / 2
+  const offsetY = (ch - boardH * zoom) / 2
+  return { x: -offsetX / zoom, y: -offsetY / zoom, zoom }
 }
 
 /**
  * Zooms by `factor` while keeping the board point currently under screen (screenX, screenY)
- * fixed at that same screen position. newZoom = clampZoom(vp.zoom * factor);
- * board point under anchor: bx = vp.x + screenX / vp.zoom, by = vp.y + screenY / vp.zoom;
- * new x = bx - screenX / newZoom, new y = by - screenY / newZoom.
+ * fixed at that same screen position.
  */
 export function zoomAt(
   vp: Viewport,
@@ -68,28 +96,33 @@ export function zoomAt(
   screenY: number,
   factor: number,
 ): Viewport {
-  // TODO(W4)
-  void screenX
-  void screenY
-  void factor
-  return { ...vp }
+  const zoomNow = Number.isFinite(vp.zoom) && vp.zoom > 0 ? vp.zoom : 1
+  const sx = finiteOr(screenX, 0)
+  const sy = finiteOr(screenY, 0)
+  const bx = vp.x + sx / zoomNow
+  const by = vp.y + sy / zoomNow
+  const wanted = Number.isFinite(factor) ? zoomNow * factor : zoomNow
+  const newZoom = clampZoom(wanted)
+  return {
+    x: bx - sx / newZoom,
+    y: by - sy / newZoom,
+    zoom: newZoom,
+  }
 }
 
-/** Moves the view by a screen-pixel drag delta: new x = vp.x - dxScreen / zoom, new y = vp.y - dyScreen / zoom. */
+/** Moves the view by a screen-pixel drag delta. */
 export function panBy(vp: Viewport, dxScreen: number, dyScreen: number): Viewport {
-  // TODO(W4)
-  void dxScreen
-  void dyScreen
-  return { ...vp }
+  const zoomNow = Number.isFinite(vp.zoom) && vp.zoom > 0 ? vp.zoom : 1
+  return {
+    x: vp.x - finiteOr(dxScreen, 0) / zoomNow,
+    y: vp.y - finiteOr(dyScreen, 0) / zoomNow,
+    zoom: vp.zoom,
+  }
 }
 
 /**
- * Keeps at least `margin` screen px (default 48) of the board visible inside the canvas:
- * in screen space, boardLeft = -vp.x * zoom, boardRight = boardLeft + cols*cellSize*zoom
- * (same for y with rows). Clamp vp.x/vp.y (never change zoom) so that:
- *   boardRight >= margin, boardLeft <= width - margin,
- *   boardBottom >= margin, boardTop <= height - margin.
- * Equivalently x must lie within [ (boardW - width + margin)/zoom ... ] — derive and verify in tests.
+ * Keeps at least `margin` screen px (default 48) of the board visible inside the canvas.
+ * If the board is smaller than the canvas minus margins on an axis, it is centered on that axis.
  */
 export function clampViewport(
   vp: Viewport,
@@ -97,27 +130,57 @@ export function clampViewport(
   board: BoardSize,
   margin: number = 48,
 ): Viewport {
-  // TODO(W4)
-  void canvas
-  void board
-  void margin
-  return { ...vp }
+  const zoomNow = Number.isFinite(vp.zoom) && vp.zoom > 0 ? clampZoom(vp.zoom) : 1
+  const cw = Math.max(0, finiteOr(canvas?.width, 0))
+  const ch = Math.max(0, finiteOr(canvas?.height, 0))
+  const boardW = finiteOr(board?.cols, 0) * finiteOr(board?.cellSize, 0)
+  const boardH = finiteOr(board?.rows, 0) * finiteOr(board?.cellSize, 0)
+  const m = Math.max(0, finiteOr(margin, 48))
+
+  const bw = boardW * zoomNow
+  const bh = boardH * zoomNow
+
+  // Visible board screen-left = -x * zoom, board-right = bw - x * zoom.
+  // Need boardRight >= m -> x <= (bw - m) / zoom
+  // Need boardLeft <= cw - m -> x >= (m - cw) / zoom   [= -(cw - m) / zoom]
+  const clampAxis = (
+    value: number,
+    viewLen: number,
+    boardLenScreen: number,
+  ): number => {
+    const current = finiteOr(value, 0)
+    if (boardLenScreen <= 0) return current
+    if (boardLenScreen + 2 * m <= viewLen) {
+      // Board fits inside the view with margins to spare: keep it centered.
+      return (boardLenScreen - viewLen) / (2 * zoomNow)
+    }
+    const minPos = (m - viewLen) / zoomNow
+    const maxPos = (boardLenScreen - m) / zoomNow
+    return clampNum(current, minPos, maxPos)
+  }
+
+  return {
+    x: clampAxis(vp.x, cw, bw),
+    y: clampAxis(vp.y, ch, bh),
+    zoom: zoomNow,
+  }
 }
 
 /** Board-space point -> screen-space point. */
 export function boardToScreen(vp: Viewport, bx: number, by: number): { x: number; y: number } {
-  // TODO(W4)
-  void bx
-  void by
-  return { x: 0, y: 0 }
+  return {
+    x: (finiteOr(bx, 0) - vp.x) * vp.zoom,
+    y: (finiteOr(by, 0) - vp.y) * vp.zoom,
+  }
 }
 
 /** Screen-space point -> board-space point. */
 export function screenToBoard(vp: Viewport, sx: number, sy: number): { x: number; y: number } {
-  // TODO(W4)
-  void sx
-  void sy
-  return { x: 0, y: 0 }
+  const zoomNow = Number.isFinite(vp.zoom) && vp.zoom > 0 ? vp.zoom : 1
+  return {
+    x: vp.x + finiteOr(sx, 0) / zoomNow,
+    y: vp.y + finiteOr(sy, 0) / zoomNow,
+  }
 }
 
 /**
@@ -130,20 +193,17 @@ export function screenToCell(
   sy: number,
   cellSize: number,
 ): { row: number; col: number } {
-  // TODO(W4)
-  void sx
-  void sy
-  void cellSize
-  return { row: 0, col: 0 }
+  const size = finiteOr(cellSize, 0)
+  if (size <= 0) return { row: 0, col: 0 }
+  const board = screenToBoard(vp, sx, sy)
+  return {
+    row: Math.floor(board.y / size),
+    col: Math.floor(board.x / size),
+  }
 }
 
 /**
- * Half-open range of cells intersecting the canvas:
- * rowStart = clamp(floor(vp.y / cellSize), 0, rows)
- * rowEnd   = clamp(ceil((vp.y + canvas.height / zoom) / cellSize), 0, rows)
- * colStart = clamp(floor(vp.x / cellSize), 0, cols)
- * colEnd   = clamp(ceil((vp.x + canvas.width / zoom) / cellSize), 0, cols)
- * (rowStart may equal rowEnd when no rows are visible). Return { rowStart, rowEnd, colStart, colEnd }.
+ * Half-open range of cells intersecting the canvas, clipped to [0, rows] / [0, cols].
  */
 export function visibleCellRange(
   vp: Viewport,
@@ -152,11 +212,24 @@ export function visibleCellRange(
   cols: number,
   cellSize: number,
 ): { rowStart: number; rowEnd: number; colStart: number; colEnd: number } {
-  // TODO(W4)
-  void vp
-  void canvas
-  void rows
-  void cols
-  void cellSize
-  return { rowStart: 0, rowEnd: 0, colStart: 0, colEnd: 0 }
+  const r = Math.max(0, Math.floor(finiteOr(rows, 0)))
+  const c = Math.max(0, Math.floor(finiteOr(cols, 0)))
+  const size = finiteOr(cellSize, 0)
+  const zoomNow = Number.isFinite(vp.zoom) && vp.zoom > 0 ? vp.zoom : 1
+  if (size <= 0) return { rowStart: 0, rowEnd: 0, colStart: 0, colEnd: 0 }
+
+  const cw = Math.max(0, finiteOr(canvas?.width, 0))
+  const ch = Math.max(0, finiteOr(canvas?.height, 0))
+
+  const rowStart = clampNum(Math.floor(vp.y / size), 0, r)
+  const rowEnd = clampNum(Math.ceil((vp.y + ch / zoomNow) / size), 0, r)
+  const colStart = clampNum(Math.floor(vp.x / size), 0, c)
+  const colEnd = clampNum(Math.ceil((vp.x + cw / zoomNow) / size), 0, c)
+
+  return {
+    rowStart,
+    rowEnd: Math.max(rowStart, rowEnd),
+    colStart,
+    colEnd: Math.max(colStart, colEnd),
+  }
 }
