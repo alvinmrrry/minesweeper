@@ -1,0 +1,23 @@
+# UI controller notes (W3)
+
+- `src/ui/controller.ts` wires the frozen DOM contract in `index.html`; IDs and the exported
+  helpers (`startApp`, `formatMineCounter`, `formatTimer`, `formatZoom`) are unchanged.
+- Input uses mouse events (not pointer capture) so left/right button combinations arrive reliably:
+  - left down starts a pressed gesture; moving > 5 CSS px switches to pan mode (no reveal on release)
+  - right down toggles a flag unless left is already held on the same cell, in which case the
+    second button triggers a chord immediately (highlight via `PointerState.chord`)
+  - middle down triggers a chord; `chordFired` blocks duplicate calls until all buttons release
+  - `mouseleave` and window `blur` cancel hover/press/drag/chord state
+- All window/canvas listeners, the 100 ms timer interval, and the toast timeout are created once.
+  Repeated restarts/preset switches only replace game state and reset timer/overlay state, so
+  there are no accumulating intervals or listeners.
+- The timer interval only writes `#timer` text; board rendering happens on demand after state,
+  input or viewport changes (and after `ResizeObserver` resizes).
+- Stats are loaded/recorded via `loadStats` / `recordResult` / `saveStats`; "新纪录！" is shown
+  when a win improves the previous best (including the first win). Flag overflow toast shows once
+  per game when `remainingMines < 0`.
+- Formatting edge cases: `formatMineCounter` pads to width 3 including the minus sign (`-3` ->
+  `-03`), non-finite values -> `"000"`; `formatTimer` floors, clamps 0..999, NaN -> `"000"`;
+  `formatZoom` rounds `zoom * 100` and falls back to `"100%"` for non-finite input.
+- WebAudio blips were intentionally skipped (optional and adds autoplay/robustness risk).
+- Unit tests in `tests/ui.test.ts` cover only the pure helpers (Node env, no DOM).

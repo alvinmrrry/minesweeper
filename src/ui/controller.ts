@@ -15,28 +15,661 @@
  *  - Timer starts when status becomes 'playing' (first reveal) and freezes on won/lost.
  *  - On win/lose: overlay with title/detail, record stats (recordResult + saveStats), update best time.
  */
-import type { PresetId } from '../core/types'
+import {
+  CELL_SIZE,
+  DEFAULT_PRESET_ID,
+  PRESETS,
+  getPreset,
+} from '../core/constants'
+import {
+  chordCell,
+  createGame,
+  isInBounds,
+  remainingMines,
+  revealCell,
+  toggleFlag,
+} from '../core/board'
+import { loadStats, recordResult, saveStats } from '../core/storage'
+import type { GameState, PresetId, StatsState } from '../core/types'
+import { BoardRenderer, type PointerState } from '../render/renderer'
 
-/** Format the mine counter: zero-padded, supports negatives like "-03". Pure helper, unit-tested. */
+/**
+ * Format the mine counter: zero-padded, supports negatives like "-03". Pure helper, unit-tested.
+ * Non-finite values fall back to "000". The padded width is 3 characters, so a negative value
+ * such as -3 becomes "-03" rather than "-003".
+ */
 export function formatMineCounter(n: number): string {
-  // TODO(W3)
-  return String(n)
+  const value = Number.isFinite(n) ? Math.trunc(n) : 0
+  const negative = value < 0
+  const digits = String(Math.abs(value))
+  return negative ? `-${digits.padStart(2, '0')}` : digits.padStart(3, '0')
 }
 
-/** Format timer seconds as zero-padded 3 digits (clamped 0..999). Pure helper, unit-tested. */
+/**
+ * Format timer seconds as zero-padded 3 digits (clamped 0..999). Pure helper, unit-tested.
+ * NaN falls back to 0; +Infinity clamps to 999, -Infinity to 0.
+ */
 export function formatTimer(seconds: number): string {
-  // TODO(W3)
-  return '000'
+  if (Number.isNaN(seconds)) return '000'
+  const floored = Math.floor(seconds)
+  if (!Number.isFinite(floored)) {
+    return seconds > 0 ? '999' : '000'
+  }
+  const clamped = Math.min(999, Math.max(0, floored))
+  return String(clamped).padStart(3, '0')
 }
 
-/** Format zoom ratio as a percentage label, e.g. 0.256 -> "26%". Pure helper, unit-tested. */
+/**
+ * Format zoom ratio as a percentage label, e.g. 0.256 -> "26%". Pure helper, unit-tested.
+ * Non-finite values fall back to 100%.
+ */
 export function formatZoom(zoom: number): string {
-  // TODO(W3)
-  return '100%'
+  const value = Number.isFinite(zoom) ? zoom : 1
+  return `${Math.round(value * 100)}%`
+}
+
+interface Cell {
+  row: number
+  col: number
+}
+
+interface LeftGesture {
+  cell: Cell
+  startX: number
+  startY: number
+  lastX: number
+  lastY: number
+  dragging: boolean
+}
+
+function sameCell(a: Cell | null, b: Cell | null): boolean {
+  return a !== null && b !== null && a.row === b.row && a.col === b.col
+}
+
+function parsePresetId(search: string): PresetId {
+  const raw = new URLSearchParams(search).get('preset')
+  if (raw) {
+    const match = PRESETS.find((p) => p.id === raw)
+    if (match) return match.id
+  }
+  return DEFAULT_PRESET_ID
+}
+
+function byId<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id)
+  if (!el) throw new Error(`Missing required element #${id}`)
+  return el as T
+}
+
+function formatBest(stats: StatsState, presetId: PresetId): string {
+  const best = stats.best[presetId]
+  if (typeof best === 'number' && Number.isFinite(best) && best >= 0) {
+    return `${Math.floor(best)}s`
+  }
+  return '—'
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable) return true
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
 }
 
 /** Boots the app against the DOM from index.html. Safe to call once on DOMContentLoaded. */
 export function startApp(): void {
-  // TODO(W3)
-  void (null as unknown as PresetId)
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => startApp(), { once: true })
+    return
+  }
+
+  const mineCounterEl = byId<HTMLElement>('mine-counter')
+  const timerEl = byId<HTMLElement>('timer')
+  const restartBtn = byId<HTMLButtonElement>('restart-btn')
+  const presetsEl = byId<HTMLElement>('presets')
+  const zoomInBtn = byId<HTMLButtonElement>('zoom-in')
+  const zoomOutBtn = byId<HTMLButtonElement>('zoom-out')
+  const zoomLabelEl = byId<HTMLElement>('zoom-label')
+  const fitBtn = byId<HTMLButtonElement>('fit-btn')
+  const boardWrap = byId<HTMLElement>('board-wrap')
+  const canvas = byId<HTMLCanvasElement>('board')
+  const overlayEl = byId<HTMLElement>('overlay')
+  const overlayTitleEl = byId<HTMLElement>('overlay-title')
+  const overlayDetailEl = byId<HTMLElement>('overlay-detail')
+  const overlayRestartBtn = byId<HTMLButtonElement>('overlay-restart')
+  const toastEl = byId<HTMLElement>('toast')
+  const bestTimeEl = byId<HTMLElement>('best-time')
+
+  const renderer = new BoardRenderer(canvas, { cellSize: CELL_SIZE })
+  let currentPresetId: PresetId = parsePresetId(window.location.search)
+  const initialPreset = getPreset(currentPresetId)
+  let game: GameState = createGame(
+    { rows: initialPreset.rows, cols: initialPreset.cols, mines: initialPreset.mines },
+    Date.now() >>> 0,
+  )
+
+  // Input state
+  let hover: Cell | null = null
+  let pressedCell: Cell | null = null
+  let chordActiveCell: Cell | null = null
+  let chordFired = false
+  let leftGesture: LeftGesture | null = null
+  let leftDownCell: Cell | null = null
+  let rightHeldCell: Cell | null = null
+  let leftButtonDown = false
+  let rightButtonDown = false
+  let middleButtonDown = false
+
+  // Timer state (a single interval drives this for the whole app lifetime)
+  let timerRunning = false
+  let timerStartPerf = 0
+  let timerElapsed = 0
+  let terminalHandled = false
+  let flagOverflowToastShown = false
+  let toastTimeout: number | null = null
+
+  const presetButtons: HTMLButtonElement[] = []
+
+  // ---------------------------------------------------------------------------
+  // Rendering / HUD
+  // ---------------------------------------------------------------------------
+
+  function pointerState(): PointerState | null {
+    const target = chordActiveCell ?? pressedCell ?? hover
+    if (!target) return null
+    return {
+      row: target.row,
+      col: target.col,
+      pressed: sameCell(pressedCell, target),
+      chord: chordActiveCell !== null && sameCell(chordActiveCell, target),
+    }
+  }
+
+  function render(): void {
+    renderer.render(pointerState())
+  }
+
+  function updateZoomLabel(): void {
+    zoomLabelEl.textContent = formatZoom(renderer.getViewport().zoom)
+  }
+
+  function refreshBestLabel(stats?: StatsState): void {
+    bestTimeEl.textContent = formatBest(stats ?? loadStats(), currentPresetId)
+  }
+
+  function syncPresetButtons(): void {
+    for (const btn of presetButtons) {
+      const active = btn.dataset.preset === currentPresetId
+      btn.classList.toggle('active', active)
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false')
+    }
+  }
+
+  function showToast(text: string, ms = 2000): void {
+    toastEl.textContent = text
+    toastEl.hidden = false
+    if (toastTimeout !== null) window.clearTimeout(toastTimeout)
+    toastTimeout = window.setTimeout(() => {
+      toastEl.hidden = true
+      toastTimeout = null
+    }, Math.max(0, ms))
+  }
+
+  function hideToast(): void {
+    if (toastTimeout !== null) {
+      window.clearTimeout(toastTimeout)
+      toastTimeout = null
+    }
+    toastEl.hidden = true
+  }
+
+  function updateHud(): void {
+    const remaining = remainingMines(game)
+    mineCounterEl.textContent = formatMineCounter(remaining)
+    if (!timerRunning) timerEl.textContent = formatTimer(timerElapsed)
+    if (remaining < 0 && !flagOverflowToastShown && !terminalHandled) {
+      flagOverflowToastShown = true
+      showToast('旗子数量已超过雷数')
+    }
+  }
+
+  function tickTimer(): void {
+    if (!timerRunning) return
+    const elapsed = Math.max(0, (performance.now() - timerStartPerf) / 1000)
+    timerElapsed = Math.floor(elapsed)
+    timerEl.textContent = formatTimer(timerElapsed)
+  }
+
+  // ---------------------------------------------------------------------------
+  // Game lifecycle
+  // ---------------------------------------------------------------------------
+
+  function resetInteraction(): void {
+    hover = null
+    pressedCell = null
+    chordActiveCell = null
+    chordFired = false
+    leftGesture = null
+    leftDownCell = null
+    rightHeldCell = null
+    leftButtonDown = false
+    rightButtonDown = false
+    middleButtonDown = false
+    canvas.classList.remove('panning')
+  }
+
+  function startNewGame(presetId: PresetId): void {
+    currentPresetId = presetId
+    const preset = getPreset(presetId)
+    game = createGame(
+      { rows: preset.rows, cols: preset.cols, mines: preset.mines },
+      Date.now() >>> 0,
+    )
+    resetInteraction()
+    hideToast()
+    overlayEl.hidden = true
+    overlayTitleEl.textContent = ''
+    overlayDetailEl.textContent = ''
+    timerRunning = false
+    timerStartPerf = 0
+    timerElapsed = 0
+    terminalHandled = false
+    flagOverflowToastShown = false
+    timerEl.textContent = formatTimer(0)
+    restartBtn.textContent = '🙂'
+    syncPresetButtons()
+    refreshBestLabel()
+    renderer.setGame(game)
+    renderer.fit()
+    updateZoomLabel()
+    updateHud()
+    render()
+  }
+
+  function handleTerminal(status: 'won' | 'lost'): void {
+    terminalHandled = true
+    let elapsedSeconds = timerElapsed
+    if (timerRunning) {
+      elapsedSeconds = Math.max(0, (performance.now() - timerStartPerf) / 1000)
+      timerElapsed = Math.floor(elapsedSeconds)
+      timerRunning = false
+    }
+    timerEl.textContent = formatTimer(timerElapsed)
+
+    const before = loadStats()
+    const prevBest = before.best[currentPresetId]
+    const stats = recordResult(
+      before,
+      currentPresetId,
+      status === 'won' ? 'won' : 'lost',
+      elapsedSeconds,
+    )
+    saveStats(stats)
+    const best = stats.best[currentPresetId]
+    bestTimeEl.textContent = formatBest(stats, currentPresetId)
+    const isNewRecord =
+      status === 'won' &&
+      typeof best === 'number' &&
+      Number.isFinite(best) &&
+      (prevBest === undefined || best < prevBest)
+
+    if (status === 'won') {
+      overlayTitleEl.textContent = '🎉 通关！'
+      overlayDetailEl.textContent = `用时 ${timerElapsed} 秒 · 最佳 ${formatBest(stats, currentPresetId)}`
+      restartBtn.textContent = '😎'
+    } else {
+      const safeTotal = Math.max(0, game.config.rows * game.config.cols - game.config.mines)
+      const progress = safeTotal > 0 ? Math.round((game.revealedCount / safeTotal) * 100) : 0
+      overlayTitleEl.textContent = '💥 踩雷了'
+      overlayDetailEl.textContent = `已翻开 ${game.revealedCount}/${safeTotal} 格（${progress}%）· 用时 ${timerElapsed} 秒`
+      restartBtn.textContent = '😵'
+    }
+
+    overlayEl.hidden = false
+    if (isNewRecord) showToast('新纪录！')
+    overlayRestartBtn.focus({ preventScroll: true })
+  }
+
+  function afterMutation(): void {
+    if (game.status === 'playing' && !timerRunning && !terminalHandled) {
+      timerRunning = true
+      timerStartPerf = performance.now()
+      timerElapsed = 0
+      timerEl.textContent = formatTimer(0)
+    }
+    if ((game.status === 'won' || game.status === 'lost') && !terminalHandled) {
+      handleTerminal(game.status)
+    }
+    updateHud()
+    render()
+  }
+
+  // ---------------------------------------------------------------------------
+  // Game actions
+  // ---------------------------------------------------------------------------
+
+  function revealAt(cell: Cell): void {
+    hover = cell
+    revealCell(game, cell.row, cell.col)
+    afterMutation()
+  }
+
+  function toggleAt(cell: Cell): void {
+    hover = cell
+    toggleFlag(game, cell.row, cell.col)
+    afterMutation()
+  }
+
+  function cancelLeftGesture(): void {
+    leftGesture = null
+    leftDownCell = null
+    pressedCell = null
+    canvas.classList.remove('panning')
+  }
+
+  function beginChord(cell: Cell): void {
+    if (chordFired) {
+      render()
+      return
+    }
+    chordFired = true
+    chordActiveCell = cell
+    hover = cell
+    pressedCell = null
+    chordCell(game, cell.row, cell.col)
+    afterMutation()
+  }
+
+  function maybeEndChord(): void {
+    if (!leftButtonDown && !rightButtonDown && !middleButtonDown) {
+      chordFired = false
+      if (chordActiveCell !== null) {
+        chordActiveCell = null
+        render()
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Coordinate helpers
+  // ---------------------------------------------------------------------------
+
+  function eventToCell(e: MouseEvent): Cell | null {
+    const rect = canvas.getBoundingClientRect()
+    const cell = renderer.screenToCell(e.clientX - rect.left, e.clientY - rect.top)
+    if (!cell || !isInBounds(game, cell.row, cell.col)) return null
+    return { row: cell.row, col: cell.col }
+  }
+
+  function isInsideCanvas(clientX: number, clientY: number): boolean {
+    const rect = canvas.getBoundingClientRect()
+    return (
+      clientX >= rect.left &&
+      clientX <= rect.right &&
+      clientY >= rect.top &&
+      clientY <= rect.bottom
+    )
+  }
+
+  function cancelInteraction(): void {
+    resetInteraction()
+    render()
+  }
+
+  // ---------------------------------------------------------------------------
+  // DOM wiring (registered exactly once)
+  // ---------------------------------------------------------------------------
+
+  renderer.onViewportChange = () => updateZoomLabel()
+  renderer.resize()
+  updateZoomLabel()
+
+  for (const preset of PRESETS) {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'preset-btn'
+    btn.dataset.preset = preset.id
+    btn.textContent = preset.name
+    btn.title = `${preset.rows}×${preset.cols} · ${preset.mines} 雷`
+    btn.addEventListener('click', () => startNewGame(preset.id))
+    presetsEl.appendChild(btn)
+    presetButtons.push(btn)
+  }
+
+  restartBtn.addEventListener('click', () => startNewGame(currentPresetId))
+  overlayRestartBtn.addEventListener('click', () => startNewGame(currentPresetId))
+
+  zoomInBtn.addEventListener('click', () => {
+    renderer.zoomBy(1.2)
+    updateZoomLabel()
+    render()
+  })
+  zoomOutBtn.addEventListener('click', () => {
+    renderer.zoomBy(1 / 1.2)
+    updateZoomLabel()
+    render()
+  })
+  fitBtn.addEventListener('click', () => {
+    renderer.fit()
+    updateZoomLabel()
+    render()
+  })
+
+  canvas.addEventListener('contextmenu', (e) => {
+    e.preventDefault()
+  })
+  canvas.addEventListener('auxclick', (e) => {
+    if (e.button === 1) e.preventDefault()
+  })
+
+  canvas.addEventListener('mousedown', (e: MouseEvent) => {
+    const cell = eventToCell(e)
+
+    if (e.button === 0) {
+      e.preventDefault()
+      leftButtonDown = true
+      leftDownCell = cell
+
+      if (cell && rightButtonDown && sameCell(cell, rightHeldCell)) {
+        cancelLeftGesture()
+        beginChord(cell)
+        return
+      }
+      if (!cell || middleButtonDown) return
+
+      leftGesture = {
+        cell,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        dragging: false,
+      }
+      pressedCell = cell
+      hover = cell
+      render()
+      return
+    }
+
+    if (e.button === 1) {
+      e.preventDefault()
+      middleButtonDown = true
+      if (!cell) return
+      cancelLeftGesture()
+      beginChord(cell)
+      return
+    }
+
+    if (e.button === 2) {
+      e.preventDefault()
+      rightButtonDown = true
+      rightHeldCell = cell
+      if (!cell) return
+      if (
+        leftButtonDown &&
+        leftGesture &&
+        !leftGesture.dragging &&
+        sameCell(cell, leftDownCell)
+      ) {
+        cancelLeftGesture()
+        beginChord(cell)
+      } else if (!chordFired) {
+        toggleAt(cell)
+      }
+    }
+  })
+
+  canvas.addEventListener('mousemove', (e: MouseEvent) => {
+    const cell = eventToCell(e)
+
+    if (leftGesture) {
+      const dxTotal = e.clientX - leftGesture.startX
+      const dyTotal = e.clientY - leftGesture.startY
+
+      if (!leftGesture.dragging && Math.hypot(dxTotal, dyTotal) > 5) {
+        leftGesture.dragging = true
+        pressedCell = null
+        canvas.classList.add('panning')
+        renderer.panBy(dxTotal, dyTotal)
+        leftGesture.lastX = e.clientX
+        leftGesture.lastY = e.clientY
+        hover = cell
+        render()
+        return
+      }
+
+      if (leftGesture.dragging) {
+        const dx = e.clientX - leftGesture.lastX
+        const dy = e.clientY - leftGesture.lastY
+        leftGesture.lastX = e.clientX
+        leftGesture.lastY = e.clientY
+        if (dx !== 0 || dy !== 0) renderer.panBy(dx, dy)
+        hover = cell
+        render()
+        return
+      }
+
+      leftGesture.lastX = e.clientX
+      leftGesture.lastY = e.clientY
+    }
+
+    if (!sameCell(cell, hover)) {
+      hover = cell
+      render()
+    }
+  })
+
+  canvas.addEventListener('mouseleave', () => {
+    cancelInteraction()
+  })
+
+  canvas.addEventListener(
+    'wheel',
+    (e: WheelEvent) => {
+      e.preventDefault()
+      const rect = canvas.getBoundingClientRect()
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12
+      renderer.zoomBy(factor, e.clientX - rect.left, e.clientY - rect.top)
+      updateZoomLabel()
+      render()
+    },
+    { passive: false },
+  )
+
+  window.addEventListener('mouseup', (e: MouseEvent) => {
+    if (e.button === 0) {
+      leftButtonDown = false
+      const gesture = leftGesture
+      leftGesture = null
+      leftDownCell = null
+      if (gesture) {
+        const wasDragging = gesture.dragging
+        pressedCell = null
+        canvas.classList.remove('panning')
+        if (!wasDragging && isInsideCanvas(e.clientX, e.clientY)) {
+          revealAt(gesture.cell)
+        } else {
+          render()
+        }
+      }
+      maybeEndChord()
+      return
+    }
+    if (e.button === 2) {
+      rightButtonDown = false
+      rightHeldCell = null
+      maybeEndChord()
+      return
+    }
+    if (e.button === 1) {
+      middleButtonDown = false
+      maybeEndChord()
+    }
+  })
+
+  window.addEventListener('blur', () => {
+    cancelInteraction()
+  })
+
+  window.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (isEditableTarget(e.target)) return
+    if (e.ctrlKey || e.metaKey || e.altKey) return
+    const key = e.key
+
+    if (key === 'r' || key === 'R') {
+      e.preventDefault()
+      if (!e.repeat) startNewGame(currentPresetId)
+      return
+    }
+    if (key === 'f' || key === 'F') {
+      e.preventDefault()
+      renderer.fit()
+      updateZoomLabel()
+      render()
+      return
+    }
+    if (key === '+' || key === '=') {
+      e.preventDefault()
+      renderer.zoomBy(1.2)
+      updateZoomLabel()
+      render()
+      return
+    }
+    if (key === '-' || key === '_') {
+      e.preventDefault()
+      renderer.zoomBy(1 / 1.2)
+      updateZoomLabel()
+      render()
+      return
+    }
+    if (/^[1-4]$/.test(key)) {
+      const preset = PRESETS[Number(key) - 1]
+      if (preset) {
+        e.preventDefault()
+        if (!e.repeat) startNewGame(preset.id)
+      }
+      return
+    }
+    if (key === 'Escape') {
+      hideToast()
+      if (!overlayEl.hidden) overlayEl.hidden = true
+    }
+  })
+
+  const handleResize = (): void => {
+    renderer.resize()
+    updateZoomLabel()
+    render()
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(() => handleResize())
+    observer.observe(boardWrap)
+  } else {
+    window.addEventListener('resize', handleResize)
+  }
+
+  // Single timer interval for the app's lifetime; restarts only reset the state it reads.
+  window.setInterval(tickTimer, 100)
+
+  startNewGame(currentPresetId)
 }
