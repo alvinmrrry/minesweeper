@@ -1,0 +1,27 @@
+# Renderer notes (W2)
+
+- `BoardRenderer` calls the pure `src/render/viewport.ts` contract for all viewport math
+  (`fitViewport`, `zoomAt`, `panBy`, `clampViewport`, `boardToScreen`, `screenToCell`,
+  `visibleCellRange`) and only draws cells inside `visibleCellRange`.
+- Reused per-frame scratch: cell-edge coordinate arrays (`xEdges`/`yEdges`) are precomputed
+  once per render and reused across frames; no per-cell objects are allocated in the draw loop.
+- LOD thresholds (pure helpers exported from `renderer.ts`, tested in
+  `tests/renderer.test.ts`):
+  - numbers: drawn when `cellPx >= 7` (`MIN_TEXT_CELL_PX`), font size `0.62 * cellPx`
+  - flag/mine detail (pole, base, spikes): drawn when `cellPx >= 8` (`MIN_DETAIL_CELL_PX`);
+    below that a compact pennant / dot is drawn
+  - revealed inset grid lines: drawn when `cellPx >= 9` (`MIN_GRID_CELL_PX`)
+- Hidden tiles are integer-aligned beveled rects (light top-left, dark bottom-right);
+  pressed tiles reverse the bevel and use `pressedFill`. Pointer hover and chord previews are
+  simple alpha overlays; chord covers the target cell and its 8 neighbors.
+- `status === 'lost'`: visible mines on hidden tiles are drawn dimly; revealed mines use
+  `mineExplodedBg`; wrong flags get a red cross; flagged mines remain flags.
+- `status === 'won'`: core auto-flags all mines, so flags suffice; renderer adds a subtle win
+  tint and green border.
+- `theme.ts` extends the scaffold palette with glyph/win/wrong-flag colors and exports the pure
+  `numberColor(n)` helper (classic 1..8 colors, neutral fallback for invalid values).
+- High-DPI: `resize()` syncs the backing store to CSS size × `devicePixelRatio` (falling back
+  to canvas attributes then 800×600) and sets `ctx.setTransform(dpr, 0, 0, dpr, 0, 0)`.
+  Resizing preserves the user's zoom/pan and only clamps the viewport; it never re-fits.
+- `destroy()` clears game/context state and cached scratch arrays; no event listeners are
+  attached by the renderer (the controller owns resize/input listeners).
