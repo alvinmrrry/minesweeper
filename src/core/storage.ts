@@ -1,22 +1,44 @@
 /**
  * Best-time / win stats persistence (localStorage, guarded). OWNER: W1 (core-logic).
  */
-import { STATS_STORAGE_KEY } from './constants'
+import { PRESETS, STATS_STORAGE_KEY } from './constants'
 import type { PresetId, StatsState } from './types'
 
 export function defaultStats(): StatsState {
   return { best: {}, won: {}, played: {} }
 }
 
+type StatsMap = Partial<Record<PresetId, number>>
+
+function sanitizeMap(value: unknown): StatsMap {
+  const out: StatsMap = {}
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out
+  const record = value as Record<string, unknown>
+  for (const preset of PRESETS) {
+    const v = record[preset.id]
+    // Keep finite positive numbers only; drop NaN/Infinity/0/negatives/strings.
+    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) continue
+    out[preset.id] = v
+  }
+  return out
+}
+
+function sanitizeStats(value: unknown): StatsState {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return defaultStats()
+  const parsed = value as Record<string, unknown>
+  return {
+    best: sanitizeMap(parsed.best),
+    won: sanitizeMap(parsed.won),
+    played: sanitizeMap(parsed.played),
+  }
+}
+
 /** Loads stats; returns defaults on missing/corrupt storage or when localStorage is unavailable (Node tests). */
 export function loadStats(): StatsState {
-  // TODO(W1)
   try {
     const raw = globalThis.localStorage?.getItem(STATS_STORAGE_KEY)
     if (!raw) return defaultStats()
-    const parsed = JSON.parse(raw) as Partial<StatsState>
-    void parsed
-    return defaultStats()
+    return sanitizeStats(JSON.parse(raw))
   } catch {
     return defaultStats()
   }
@@ -24,10 +46,9 @@ export function loadStats(): StatsState {
 
 /** Persists stats (no-op if storage unavailable). Never throws. */
 export function saveStats(stats: StatsState): void {
-  // TODO(W1)
-  void stats
   try {
-    void STATS_STORAGE_KEY
+    if (typeof globalThis.localStorage?.setItem !== 'function') return
+    globalThis.localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(stats))
   } catch {
     /* ignore */
   }
@@ -45,9 +66,21 @@ export function recordResult(
   result: 'won' | 'lost',
   seconds: number,
 ): StatsState {
-  // TODO(W1)
-  void presetId
-  void result
-  void seconds
-  return { best: { ...stats.best }, won: { ...stats.won }, played: { ...stats.played } }
+  const next: StatsState = {
+    best: { ...stats.best },
+    won: { ...stats.won },
+    played: { ...stats.played },
+  }
+  next.played[presetId] = (next.played[presetId] ?? 0) + 1
+
+  if (result === 'won') {
+    next.won[presetId] = (next.won[presetId] ?? 0) + 1
+    const time = Number.isFinite(seconds) ? Math.max(1, Math.floor(seconds)) : 1
+    const existing = next.best[presetId]
+    if (existing === undefined || !Number.isFinite(existing) || time < existing) {
+      next.best[presetId] = time
+    }
+  }
+
+  return next
 }
