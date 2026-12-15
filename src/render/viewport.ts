@@ -39,7 +39,19 @@ function finiteOr(value: number, fallback: number): number {
 }
 
 function clampNum(value: number, min: number, max: number): number {
+  if (Number.isNaN(value)) return min
   return value < min ? min : value > max ? max : value
+}
+
+/** Returns a finite viewport: bad x/y -> 0, bad/<=0/non-finite zoom -> 1, finite zoom clamped. */
+function sanitizeViewport(vp: Viewport): Viewport {
+  const zoomNow =
+    vp && Number.isFinite(vp.zoom) && vp.zoom > 0 ? clampZoom(vp.zoom) : 1
+  return {
+    x: finiteOr(vp?.x, 0),
+    y: finiteOr(vp?.y, 0),
+    zoom: zoomNow,
+  }
 }
 
 /** Clamp zoom into [MIN_ZOOM, MAX_ZOOM]. NaN -> 1. */
@@ -96,11 +108,12 @@ export function zoomAt(
   screenY: number,
   factor: number,
 ): Viewport {
-  const zoomNow = Number.isFinite(vp.zoom) && vp.zoom > 0 ? vp.zoom : 1
+  const safe = sanitizeViewport(vp)
+  const zoomNow = safe.zoom
   const sx = finiteOr(screenX, 0)
   const sy = finiteOr(screenY, 0)
-  const bx = vp.x + sx / zoomNow
-  const by = vp.y + sy / zoomNow
+  const bx = safe.x + sx / zoomNow
+  const by = safe.y + sy / zoomNow
   const wanted = Number.isFinite(factor) ? zoomNow * factor : zoomNow
   const newZoom = clampZoom(wanted)
   return {
@@ -112,11 +125,11 @@ export function zoomAt(
 
 /** Moves the view by a screen-pixel drag delta. */
 export function panBy(vp: Viewport, dxScreen: number, dyScreen: number): Viewport {
-  const zoomNow = Number.isFinite(vp.zoom) && vp.zoom > 0 ? vp.zoom : 1
+  const safe = sanitizeViewport(vp)
   return {
-    x: vp.x - finiteOr(dxScreen, 0) / zoomNow,
-    y: vp.y - finiteOr(dyScreen, 0) / zoomNow,
-    zoom: vp.zoom,
+    x: safe.x - finiteOr(dxScreen, 0) / safe.zoom,
+    y: safe.y - finiteOr(dyScreen, 0) / safe.zoom,
+    zoom: safe.zoom,
   }
 }
 
@@ -130,7 +143,8 @@ export function clampViewport(
   board: BoardSize,
   margin: number = 48,
 ): Viewport {
-  const zoomNow = Number.isFinite(vp.zoom) && vp.zoom > 0 ? clampZoom(vp.zoom) : 1
+  const safe = sanitizeViewport(vp)
+  const zoomNow = safe.zoom
   const cw = Math.max(0, finiteOr(canvas?.width, 0))
   const ch = Math.max(0, finiteOr(canvas?.height, 0))
   const boardW = finiteOr(board?.cols, 0) * finiteOr(board?.cellSize, 0)
@@ -156,30 +170,34 @@ export function clampViewport(
     }
     const minPos = (m - viewLen) / zoomNow
     const maxPos = (boardLenScreen - m) / zoomNow
+    // When the margin alone is wider than view + board (tiny canvas), the
+    // allowed interval is empty; center the board instead of pushing it offscreen.
+    if (minPos > maxPos) return (boardLenScreen - viewLen) / (2 * zoomNow)
     return clampNum(current, minPos, maxPos)
   }
 
   return {
-    x: clampAxis(vp.x, cw, bw),
-    y: clampAxis(vp.y, ch, bh),
+    x: clampAxis(safe.x, cw, bw),
+    y: clampAxis(safe.y, ch, bh),
     zoom: zoomNow,
   }
 }
 
 /** Board-space point -> screen-space point. */
 export function boardToScreen(vp: Viewport, bx: number, by: number): { x: number; y: number } {
+  const safe = sanitizeViewport(vp)
   return {
-    x: (finiteOr(bx, 0) - vp.x) * vp.zoom,
-    y: (finiteOr(by, 0) - vp.y) * vp.zoom,
+    x: (finiteOr(bx, 0) - safe.x) * safe.zoom,
+    y: (finiteOr(by, 0) - safe.y) * safe.zoom,
   }
 }
 
 /** Screen-space point -> board-space point. */
 export function screenToBoard(vp: Viewport, sx: number, sy: number): { x: number; y: number } {
-  const zoomNow = Number.isFinite(vp.zoom) && vp.zoom > 0 ? vp.zoom : 1
+  const safe = sanitizeViewport(vp)
   return {
-    x: vp.x + finiteOr(sx, 0) / zoomNow,
-    y: vp.y + finiteOr(sy, 0) / zoomNow,
+    x: safe.x + finiteOr(sx, 0) / safe.zoom,
+    y: safe.y + finiteOr(sy, 0) / safe.zoom,
   }
 }
 
@@ -215,16 +233,17 @@ export function visibleCellRange(
   const r = Math.max(0, Math.floor(finiteOr(rows, 0)))
   const c = Math.max(0, Math.floor(finiteOr(cols, 0)))
   const size = finiteOr(cellSize, 0)
-  const zoomNow = Number.isFinite(vp.zoom) && vp.zoom > 0 ? vp.zoom : 1
+  const safe = sanitizeViewport(vp)
+  const zoomNow = safe.zoom
   if (size <= 0) return { rowStart: 0, rowEnd: 0, colStart: 0, colEnd: 0 }
 
   const cw = Math.max(0, finiteOr(canvas?.width, 0))
   const ch = Math.max(0, finiteOr(canvas?.height, 0))
 
-  const rowStart = clampNum(Math.floor(vp.y / size), 0, r)
-  const rowEnd = clampNum(Math.ceil((vp.y + ch / zoomNow) / size), 0, r)
-  const colStart = clampNum(Math.floor(vp.x / size), 0, c)
-  const colEnd = clampNum(Math.ceil((vp.x + cw / zoomNow) / size), 0, c)
+  const rowStart = clampNum(Math.floor(safe.y / size), 0, r)
+  const rowEnd = clampNum(Math.ceil((safe.y + ch / zoomNow) / size), 0, r)
+  const colStart = clampNum(Math.floor(safe.x / size), 0, c)
+  const colEnd = clampNum(Math.ceil((safe.x + cw / zoomNow) / size), 0, c)
 
   return {
     rowStart,

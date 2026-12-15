@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Minesweeper · 扫雷：支持 100×100 巨型棋盘，拖拽平移与滚轮缩放" />
+    <link rel="icon" href="/favicon.svg" />
     <title>Minesweeper · 扫雷</title>
   </head>
   <body>
@@ -31,15 +32,15 @@
         </div>
 
         <div class="actions">
-          <button id="zoom-out" type="button" title="缩小 (-)">−</button>
+          <button id="zoom-out" type="button" title="缩小 (-)" aria-label="缩小">−</button>
           <span id="zoom-label" title="当前缩放">100%</span>
-          <button id="zoom-in" type="button" title="放大 (+)">+</button>
-          <button id="fit-btn" type="button" title="适应窗口 (F)">适应</button>
+          <button id="zoom-in" type="button" title="放大 (+)" aria-label="放大">+</button>
+          <button id="fit-btn" type="button" title="适应窗口 (F)" aria-label="适应窗口">适应</button>
         </div>
       </header>
 
       <main id="board-wrap">
-        <canvas id="board" aria-label="扫雷棋盘"></canvas>
+        <canvas id="board" role="application" aria-label="扫雷棋盘">扫雷棋盘（需要启用 Canvas 与 JavaScript）</canvas>
         <div id="overlay" hidden>
           <div class="overlay-card">
             <div id="overlay-title" class="overlay-title"></div>
@@ -49,7 +50,7 @@
             </div>
           </div>
         </div>
-        <div id="toast" hidden></div>
+        <div id="toast" role="status" aria-live="polite" hidden></div>
       </main>
 
       <footer id="hint">

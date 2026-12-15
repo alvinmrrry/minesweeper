@@ -1238,3 +1238,45 @@ describe('performance and stack safety', () => {
     expectConsistent(state)
   })
 })
+
+describe('non-integer coordinate guards (regression)', () => {
+  it('rejects fractional/NaN/Infinity coordinates without mutating state', () => {
+    const state = createGame({ rows: 9, cols: 9, mines: 10 }, 7)
+    const bad: Array<[number, number]> = [
+      [1.5, 0],
+      [0, 1.5],
+      [NaN, 0],
+      [0, Infinity],
+      [-1, 2],
+      [9, 0],
+    ]
+    for (const [r, c] of bad) {
+      expect(isInBounds(state, r, c)).toBe(false)
+      expect(revealCell(state, r, c)).toEqual({ changed: false, hitMine: false })
+      expect(toggleFlag(state, r, c)).toBe(false)
+      expect(chordCell(state, r, c)).toEqual({ changed: false, hitMine: false })
+      expect(getCellVisual(state, r, c)).toBe('hidden')
+      expect(getCellMine(state, r, c)).toBe(false)
+      expect(getAdjacent(state, r, c)).toBe(0)
+    }
+    expect(state.version).toBe(0)
+    expect(state.revealedCount).toBe(0)
+    expect(state.flagCount).toBe(0)
+    expect(state.minesPlaced).toBe(false)
+
+    // Same guarantees after mines are placed and the game is playing.
+    const playing = createGame({ rows: 9, cols: 9, mines: 10 }, 11)
+    revealCell(playing, 4, 4)
+    const version = playing.version
+    const revealed = playing.revealedCount
+    const flags = playing.flagCount
+    expect(revealCell(playing, 1.5, 0)).toEqual({ changed: false, hitMine: false })
+    expect(toggleFlag(playing, 1.5, 0)).toBe(false)
+    expect(chordCell(playing, 1.5, 0)).toEqual({ changed: false, hitMine: false })
+    expect(getAdjacent(playing, 1.5, 0)).toBe(0)
+    expect(getCellVisual(playing, 1.5, 0)).toBe('hidden')
+    expect(playing.version).toBe(version)
+    expect(playing.revealedCount).toBe(revealed)
+    expect(playing.flagCount).toBe(flags)
+  })
+})

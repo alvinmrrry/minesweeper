@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { formatMineCounter, formatTimer, formatZoom } from '../src/ui/controller'
+import {
+  formatMineCounter,
+  formatTimer,
+  formatZoom,
+  normalizeResultSeconds,
+} from '../src/ui/controller'
 
 describe('formatMineCounter', () => {
   it('zero-pads non-negative values to at least 3 characters', () => {
@@ -72,5 +77,22 @@ describe('formatZoom', () => {
     expect(formatZoom(NaN)).toBe('100%')
     expect(formatZoom(Infinity)).toBe('100%')
     expect(formatZoom(-Infinity)).toBe('100%')
+  })
+})
+
+describe('normalizeResultSeconds', () => {
+  it('floors finite results and clamps to at least 1 second', () => {
+    expect(normalizeResultSeconds(0)).toBe(1)
+    expect(normalizeResultSeconds(0.2)).toBe(1)
+    expect(normalizeResultSeconds(1)).toBe(1)
+    expect(normalizeResultSeconds(4.9)).toBe(4)
+    expect(normalizeResultSeconds(44)).toBe(44)
+  })
+
+  it('handles negative and non-finite inputs safely', () => {
+    expect(normalizeResultSeconds(-3)).toBe(1)
+    expect(normalizeResultSeconds(NaN)).toBe(1)
+    expect(normalizeResultSeconds(Infinity)).toBe(1)
+    expect(normalizeResultSeconds(-Infinity)).toBe(1)
   })
 })

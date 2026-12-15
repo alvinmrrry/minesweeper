@@ -56,7 +56,14 @@ export function createGame(config: BoardConfig, seed?: number): GameState {
 }
 
 export function isInBounds(state: GameState, row: number, col: number): boolean {
-  return row >= 0 && row < state.config.rows && col >= 0 && col < state.config.cols
+  return (
+    Number.isInteger(row) &&
+    Number.isInteger(col) &&
+    row >= 0 &&
+    row < state.config.rows &&
+    col >= 0 &&
+    col < state.config.cols
+  )
 }
 
 function indexOf(state: GameState, row: number, col: number): number {
