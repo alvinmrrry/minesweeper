@@ -37,6 +37,16 @@ import { loadStats, recordResult, saveStats } from '../core/storage'
 import type { GameState, PresetId, StatsState } from '../core/types'
 import { FLAG_FLAGGED } from '../core/types'
 import { BoardRenderer, type PointerState } from '../render/renderer'
+import {
+  DOUBLE_TAP_WINDOW_MS,
+  LONG_PRESS_MS,
+  TOUCH_SLOP_PX,
+  isDoubleTap,
+  pinchDelta,
+  pinchFrameFor,
+  type PinchFrame,
+  type TapInfo,
+} from './touch'
 
 /**
  * Format the mine counter: zero-padded, supports negatives like "-03". Pure helper, unit-tested.
@@ -93,6 +103,14 @@ interface LeftGesture {
   lastX: number
   lastY: number
   dragging: boolean
+}
+
+/** Per-finger bookkeeping for the touch gesture recognizer. */
+interface TouchRecord {
+  startX: number
+  startY: number
+  lastX: number
+  lastY: number
 }
 
 function sameCell(a: Cell | null, b: Cell | null): boolean {
@@ -172,6 +190,15 @@ export function startApp(): void {
   let leftButtonDown = false
   let rightButtonDown = false
   let middleButtonDown = false
+
+  // Touch input state (tap = reveal, drag = pan, pinch = zoom, hold = flag, double tap = chord)
+  const activeTouches = new Map<number, TouchRecord>()
+  let pinchFrame: PinchFrame | null = null
+  let touchPanned = false
+  let suppressTap = false
+  let longPressTimer: number | null = null
+  let lastTapInfo: TapInfo = { time: 0, cell: null }
+  let touchHintShown = false
 
   // Timer state (a single interval drives this for the whole app lifetime)
   let timerRunning = false
@@ -268,6 +295,11 @@ export function startApp(): void {
     leftButtonDown = false
     rightButtonDown = false
     middleButtonDown = false
+    cancelLongPress()
+    activeTouches.clear()
+    pinchFrame = null
+    touchPanned = false
+    suppressTap = false
     canvas.classList.remove('panning')
   }
 
@@ -375,6 +407,165 @@ export function startApp(): void {
     afterMutation()
   }
 
+  /** Touch parity with the mouse chord gesture: flag count must match the number. */
+  function chordAt(cell: Cell): void {
+    hover = cell
+    chordCell(game, cell.row, cell.col)
+    afterMutation()
+  }
+
+  // ---------------------------------------------------------------------------
+  // Touch gestures
+  //
+  // Single finger: tap (release within TOUCH_SLOP_PX and LONG_PRESS_MS) reveals,
+  // drag pans, hold toggles a flag. Two fingers always pinch-zoom/pan and never
+  // trigger a tap. Double tap on the same cell chords.
+  // ---------------------------------------------------------------------------
+
+  function touchRecord(t: { clientX: number; clientY: number }): TouchRecord {
+    return { startX: t.clientX, startY: t.clientY, lastX: t.clientX, lastY: t.clientY }
+  }
+
+  function cancelLongPress(): void {
+    if (longPressTimer !== null) {
+      window.clearTimeout(longPressTimer)
+      longPressTimer = null
+    }
+  }
+
+  function frameFromTouches(touches: TouchList): PinchFrame | null {
+    if (touches.length < 2) return null
+    return pinchFrameFor(touches[0], touches[1])
+  }
+
+  function vibrate(ms: number): void {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(ms)
+      }
+    } catch {
+      /* vibration is best-effort */
+    }
+  }
+
+  function flagAtTouch(x: number, y: number): void {
+    const cell = pointToCell(x, y)
+    if (!cell) return
+    toggleAt(cell)
+    vibrate(30)
+    if (!touchHintShown) {
+      touchHintShown = true
+      showToast('点按翻开 · 长按插旗 · 双击和弦 · 双指缩放', 2600)
+    }
+  }
+
+  function handleTouchStart(e: TouchEvent): void {
+    if (e.touches.length === 1 && e.touches[0]) {
+      const t = e.touches[0]
+      activeTouches.set(t.identifier, touchRecord(t))
+      pinchFrame = null
+      touchPanned = false
+      suppressTap = false
+      cancelLongPress()
+      let moved = false
+      longPressTimer = window.setTimeout(() => {
+        longPressTimer = null
+        const rec = activeTouches.get(t.identifier)
+        if (!rec) return
+        moved = Math.hypot(rec.lastX - rec.startX, rec.lastY - rec.startY) > TOUCH_SLOP_PX
+        if (!moved) {
+          suppressTap = true
+          flagAtTouch(rec.lastX, rec.lastY)
+        }
+      }, LONG_PRESS_MS)
+      return
+    }
+    // Two or more fingers: pinch/zoom mode, never a tap.
+    cancelLongPress()
+    suppressTap = true
+    touchPanned = true
+    pinchFrame = frameFromTouches(e.touches)
+  }
+
+  function handleTouchMove(e: TouchEvent): void {
+    if (e.touches.length >= 2) {
+      cancelLongPress()
+      const cur = frameFromTouches(e.touches)
+      if (cur && pinchFrame) {
+        const delta = pinchDelta(pinchFrame, cur)
+        if (delta.zoomFactor !== 1) {
+          renderer.zoomBy(delta.zoomFactor, pinchFrame.mid.x, pinchFrame.mid.y)
+        }
+        if (delta.panX !== 0 || delta.panY !== 0) {
+          renderer.panBy(delta.panX, delta.panY)
+        }
+        updateZoomLabel()
+        render()
+      }
+      pinchFrame = cur
+      return
+    }
+    if (e.touches.length === 1) {
+      const t = e.touches[0]
+      const rec = activeTouches.get(t.identifier)
+      if (!rec) return
+      const total = Math.hypot(t.clientX - rec.startX, t.clientY - rec.startY)
+      if (!touchPanned && total > TOUCH_SLOP_PX) {
+        touchPanned = true
+        suppressTap = true
+        cancelLongPress()
+        canvas.classList.add('panning')
+      }
+      if (touchPanned) {
+        const dx = t.clientX - rec.lastX
+        const dy = t.clientY - rec.lastY
+        rec.lastX = t.clientX
+        rec.lastY = t.clientY
+        if (dx !== 0 || dy !== 0) {
+          renderer.panBy(dx, dy)
+          render()
+        }
+      }
+    }
+  }
+
+  function endTouchSequence(e: TouchEvent): void {
+    for (const t of e.changedTouches) {
+      activeTouches.delete(t.identifier)
+    }
+    if (e.touches.length >= 2) {
+      pinchFrame = frameFromTouches(e.touches)
+      return
+    }
+    if (e.touches.length === 1) {
+      // One finger left after a pinch: re-anchor it so the board cannot jump, and never treat it as a tap.
+      const t = e.touches[0]
+      activeTouches.set(t.identifier, touchRecord(t))
+      pinchFrame = null
+      suppressTap = true
+      return
+    }
+    cancelLongPress()
+    pinchFrame = null
+    canvas.classList.remove('panning')
+    if (!suppressTap && !touchPanned && e.changedTouches[0]) {
+      const t = e.changedTouches[0]
+      const cell = pointToCell(t.clientX, t.clientY)
+      if (cell) {
+        const now = performance.now()
+        if (isDoubleTap(lastTapInfo, now, cell)) {
+          lastTapInfo = { time: 0, cell: null }
+          chordAt(cell)
+        } else {
+          lastTapInfo = { time: now, cell }
+          revealAt(cell)
+        }
+      }
+    }
+    touchPanned = false
+    suppressTap = false
+  }
+
   function cancelLeftGesture(): void {
     leftGesture = null
     leftDownCell = null
@@ -409,11 +600,15 @@ export function startApp(): void {
   // Coordinate helpers
   // ---------------------------------------------------------------------------
 
-  function eventToCell(e: MouseEvent): Cell | null {
+  function pointToCell(x: number, y: number): Cell | null {
     const rect = canvas.getBoundingClientRect()
-    const cell = renderer.screenToCell(e.clientX - rect.left, e.clientY - rect.top)
+    const cell = renderer.screenToCell(x - rect.left, y - rect.top)
     if (!cell || !isInBounds(game, cell.row, cell.col)) return null
     return { row: cell.row, col: cell.col }
+  }
+
+  function eventToCell(e: MouseEvent): Cell | null {
+    return pointToCell(e.clientX, e.clientY)
   }
 
   function isInsideCanvas(clientX: number, clientY: number): boolean {
@@ -577,6 +772,47 @@ export function startApp(): void {
   canvas.addEventListener('mouseleave', () => {
     cancelInteraction()
   })
+
+  // Touch listeners: preventDefault suppresses the emulated mouse events, so tap
+  // gestures never double-fire the mouse handlers on hybrid touch screens.
+  canvas.addEventListener(
+    'touchstart',
+    (e: TouchEvent) => {
+      e.preventDefault()
+      handleTouchStart(e)
+    },
+    { passive: false },
+  )
+  canvas.addEventListener(
+    'touchmove',
+    (e: TouchEvent) => {
+      e.preventDefault()
+      handleTouchMove(e)
+    },
+    { passive: false },
+  )
+  canvas.addEventListener(
+    'touchend',
+    (e: TouchEvent) => {
+      e.preventDefault()
+      endTouchSequence(e)
+    },
+    { passive: false },
+  )
+  canvas.addEventListener(
+    'touchcancel',
+    (e: TouchEvent) => {
+      e.preventDefault()
+      // A cancelled touch never counts as a tap or flag.
+      suppressTap = true
+      cancelLongPress()
+      pinchFrame = null
+      touchPanned = false
+      for (const t of e.changedTouches) activeTouches.delete(t.identifier)
+      canvas.classList.remove('panning')
+    },
+    { passive: false },
+  )
 
   canvas.addEventListener(
     'wheel',
