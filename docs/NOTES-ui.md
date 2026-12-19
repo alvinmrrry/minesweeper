@@ -22,6 +22,19 @@
 - WebAudio blips were intentionally skipped (optional and adds autoplay/robustness risk).
 - Unit tests in `tests/ui.test.ts` cover only the pure helpers (Node env, no DOM).
 
+## Touch support (P0)
+- New pure module `src/ui/touch.ts` (point math, pinch frame/delta, double-tap window) unit-tested in
+  `tests/touch.test.ts`; gesture contract: tap = reveal, drag > 5px = pan, hold 350ms = flag (with
+  `navigator.vibrate` feedback + one-time onboarding toast), double tap on the same cell within 300ms =
+  chord. Two/finger gestures always pinch-zoom/pan and never trigger a tap.
+- Canvas touch listeners call `preventDefault` so emulated mouse events never double-fire on hybrid
+  screens (`touch-action: none` was already set in `style.css`).
+- Degenerate pinch frames (zero/NaN finger distance) collapse to a no-op `pinchDelta` (factor 1, pan 0)
+  so a finger passing over another cannot teleport the viewport.
+- `resetInteraction` clears all touch state (long-press timer, tracked fingers, pinch frame) on restart,
+  preset switch, window blur and `mouseleave`.
+
+
 ## QA polish changes (W5)
 - Added pure `normalizeResultSeconds(seconds)`: terminal results use one floored `>= 1` value for
   the HUD timer, overlay detail and `recordResult`, so sub-1s wins show `用时 1 秒` / `最佳 1s`
