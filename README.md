@@ -29,6 +29,21 @@ https://alvinmrrry.github.io/minesweeper/
 
 支持 `?preset=easy|medium|expert|giant` 直接打开指定难度；非法值回退到默认中级。
 
+## 每日挑战
+
+访问 `?daily=` 进入每日挑战模式，每天使用固定中级棋盘（16×16 / 40 雷）和确定性种子（`minesweeper:<dateKey>`）。
+
+- `?daily=`（空值）= 今天的挑战。
+- `?daily=YYYY-MM-DD` = 指定日期的挑战；非法日期回退到普通模式。
+- 每日挑战优先于 `?preset=`，且不会读取/写入个人会话与统计，避免污染普通难度数据。
+- 切换难度（点击难度按钮或按 1–4）会立即退出每日挑战，回到普通模式。
+
+示例：`https://alvinmrrry.github.io/minesweeper/?daily=`
+
+## 统计面板
+
+点击工具栏「📊」按钮或按 `Escape` 打开/关闭统计面板，查看各难度的场次、胜场、胜率、最佳时间与近期对局。
+
 ## 操作
 
 ### 鼠标 / 键盘
@@ -41,6 +56,7 @@ https://alvinmrrry.github.io/minesweeper/
 | 拖拽 | 平移棋盘（巨型棋盘必备） |
 | 滚轮 | 以光标为中心缩放 |
 | R / F / + / − / 1–4 | 重开 / 适应窗口 / 缩放 / 切换难度（1 初级、2 中级、3 高级、4 巨型） |
+| 📊 / Escape | 打开/关闭统计面板 |
 
 ### 触屏 / 手机
 

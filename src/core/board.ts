@@ -14,10 +14,18 @@ import type {
   PresetId,
   RevealResult,
 } from './types'
-import { FLAG_FLAGGED, FLAG_MINE, FLAG_REVEALED } from './types'
+import { FLAG_FLAGGED, FLAG_MINE, FLAG_QUESTION, FLAG_REVEALED } from './types'
 
 function noChange(): RevealResult {
   return { changed: false, hitMine: false }
+}
+
+/**
+ * Sets FLAG_REVEALED on a cell and clears any mark bits (flag/question), maintaining the
+ * invariant that marks only exist on hidden cells. Use this everywhere a cell becomes revealed.
+ */
+function setRevealed(cells: Uint8Array, idx: number): void {
+  cells[idx] = (cells[idx] | FLAG_REVEALED) & ~(FLAG_FLAGGED | FLAG_QUESTION)
 }
 
 function clampInt(value: number, min: number, max: number, fallback: number): number {
@@ -163,7 +171,7 @@ function revealFlood(state: GameState, startIdx: number): boolean {
   const cols = state.config.cols
   const rows = state.config.rows
 
-  cells[startIdx] |= FLAG_REVEALED
+  setRevealed(cells, startIdx)
   state.revealedCount++
   if (adjacent[startIdx] !== 0) return true
 
@@ -182,7 +190,7 @@ function revealFlood(state: GameState, startIdx: number): boolean {
         if (nr === r && nc === c) continue
         const nidx = base + nc
         if (cells[nidx] & (FLAG_REVEALED | FLAG_FLAGGED | FLAG_MINE)) continue
-        cells[nidx] |= FLAG_REVEALED
+        setRevealed(cells, nidx)
         state.revealedCount++
         if (adjacent[nidx] === 0) stack.push(nidx)
       }
@@ -203,7 +211,7 @@ function checkWin(state: GameState): boolean {
   state.status = 'won'
   const cells = state.cells
   for (let i = 0; i < cells.length; i++) {
-    if (cells[i] & FLAG_MINE) cells[i] |= FLAG_FLAGGED
+    if (cells[i] & FLAG_MINE) cells[i] = (cells[i] | FLAG_FLAGGED) & ~FLAG_QUESTION
   }
   state.flagCount = state.config.mines
   return true
@@ -236,7 +244,7 @@ export function revealCell(state: GameState, row: number, col: number): RevealRe
   }
 
   if (state.cells[idx] & FLAG_MINE) {
-    state.cells[idx] |= FLAG_REVEALED
+    setRevealed(state.cells, idx)
     state.status = 'lost'
     state.version++
     return { changed: true, hitMine: true }
@@ -249,10 +257,10 @@ export function revealCell(state: GameState, row: number, col: number): RevealRe
 }
 
 /**
- * Right-click flag toggle:
- *  - Ignore if status is 'won'/'lost', out of bounds, or cell is revealed -> return false.
- *  - Toggle FLAG_FLAGGED on hidden cells, update flagCount (flags may exceed mines; that's allowed).
- *  - Bump version when changed, return true if changed.
+ * Right-click flag toggle (binary): flagged <-> unflagged. Hidden cells only.
+ * - Ignore if status is 'won'/'lost', out of bounds, or cell is revealed -> return false.
+ * - Toggle FLAG_FLAGGED on hidden cells, update flagCount (flags may exceed mines; that's allowed).
+ * - Bump version when changed, return true if changed.
  */
 export function toggleFlag(state: GameState, row: number, col: number): boolean {
   if (state.status === 'won' || state.status === 'lost') return false
@@ -266,6 +274,35 @@ export function toggleFlag(state: GameState, row: number, col: number): boolean 
     state.cells[idx] = bits & ~FLAG_FLAGGED
     state.flagCount--
   } else {
+    state.cells[idx] = bits | FLAG_FLAGGED
+    state.flagCount++
+  }
+  state.version++
+  return true
+}
+
+/**
+ * Classic three-state mark cycle for a hidden cell: unmarked -> flagged -> question -> unmarked.
+ * Only real flags count toward flagCount / the mine counter; question marks are pure notes.
+ * Returns true when the mark changed.
+ */
+export function cycleMark(state: GameState, row: number, col: number): boolean {
+  if (state.status === 'won' || state.status === 'lost') return false
+  if (!isInBounds(state, row, col)) return false
+
+  const idx = indexOf(state, row, col)
+  const bits = state.cells[idx]
+  if (bits & FLAG_REVEALED) return false
+
+  if (bits & FLAG_FLAGGED) {
+    // flag -> question
+    state.cells[idx] = (bits & ~FLAG_FLAGGED) | FLAG_QUESTION
+    state.flagCount--
+  } else if (bits & FLAG_QUESTION) {
+    // question -> unmarked
+    state.cells[idx] = bits & ~FLAG_QUESTION
+  } else {
+    // unmarked -> flag
     state.cells[idx] = bits | FLAG_FLAGGED
     state.flagCount++
   }
@@ -328,7 +365,7 @@ export function chordCell(state: GameState, row: number, col: number): RevealRes
     const bits = state.cells[tIdx]
     if (bits & (FLAG_REVEALED | FLAG_FLAGGED)) continue
     if (bits & FLAG_MINE) {
-      state.cells[tIdx] |= FLAG_REVEALED
+      setRevealed(state.cells, tIdx)
       state.status = 'lost'
       changed = true
       hitMine = true
@@ -350,7 +387,16 @@ export function getCellVisual(state: GameState, row: number, col: number): CellV
   const bits = state.cells[indexOf(state, row, col)]
   if (bits & FLAG_REVEALED) return 'revealed'
   if (bits & FLAG_FLAGGED) return 'flagged'
+  if (bits & FLAG_QUESTION) return 'question'
   return 'hidden'
+}
+
+/** True when the cell carries the classic '?' suspicion mark (hidden, unflagged, not revealed). */
+export function isCellMarkedQuestion(state: GameState, row: number, col: number): boolean {
+  if (!isInBounds(state, row, col)) return false
+  const bits = state.cells[indexOf(state, row, col)]
+  if (bits & FLAG_REVEALED) return false
+  return (bits & FLAG_QUESTION) !== 0 && (bits & FLAG_FLAGGED) === 0
 }
 
 /** True if the cell contains a mine (safe to call in any state; always false before mines are placed). */
