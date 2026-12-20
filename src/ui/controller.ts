@@ -192,6 +192,7 @@ export function startApp(): void {
   const statsModalEl = byId<HTMLElement>('stats-modal')
   const statsBodyEl = byId<HTMLElement>('stats-body')
   const statsCloseBtn = byId<HTMLButtonElement>('stats-close')
+  const dailyIndicatorEl = byId<HTMLSpanElement>('daily-indicator')
 
   const renderer = new BoardRenderer(canvas, { cellSize: CELL_SIZE })
   const search = window.location.search
@@ -199,6 +200,14 @@ export function startApp(): void {
   // seed derived from the date key. It takes precedence over ?preset=.
   let dailyKey: string | null = parseDailyKey(search)
   let currentPresetId: PresetId = dailyKey !== null ? 'medium' : parsePresetId(search)
+  
+  // Show the daily challenge indicator
+  if (dailyKey !== null) {
+    dailyIndicatorEl.textContent = `🎯 ${dailyKey}`
+    dailyIndicatorEl.removeAttribute('hidden')
+  } else {
+    dailyIndicatorEl.setAttribute('hidden', '')
+  }
   const initialPreset = getPreset(currentPresetId)
   let game: GameState = createGame(
     { rows: initialPreset.rows, cols: initialPreset.cols, mines: initialPreset.mines },

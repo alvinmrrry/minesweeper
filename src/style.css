@@ -525,6 +525,28 @@ body {
   outline-offset: 2px;
 }
 
+/* Daily challenge indicator */
+#daily-indicator {
+  font-size: 0.64rem;
+  padding: 2px 8px;
+  margin-left: 8px;
+  color: var(--accent);
+  background: linear-gradient(90deg, #1a2a4d, #0d1528);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+#daily-indicator[hidden] {
+  display: none;
+}
+
+#daily-indicator[hidden] + button,
+#daily-indicator:not([hidden]) + button {
+  margin-left: 8px;
+}
+
 .stats-body {
   flex: 1 1 auto;
   padding: 16px 20px 20px;
