@@ -18,6 +18,12 @@ export const CELL_SIZE = 28
 /** localStorage key for StatsState. */
 export const STATS_STORAGE_KEY = 'minesweeper.stats.v1'
 
+/** localStorage key for the in-progress game session (resume support). */
+export const SESSION_STORAGE_KEY = 'minesweeper.session.v1'
+
+/** Maximum number of recent per-preset results kept in StatsState.history. */
+export const HISTORY_LIMIT = 20
+
 /** Input guards. */
 export const MAX_ROWS = 200
 export const MAX_COLS = 200

@@ -45,6 +45,8 @@ export const THEME = {
   flagColor: '#dc2626',
   flagPole: '#475569',
   flagBase: '#334155',
+  questionColor: '#b45309',
+  questionBg: 'rgba(180, 83, 9, 0.14)',
   mineColor: '#0f172a',
   mineHiddenColor: '#334155',
   mineHighlight: '#f8fafc',

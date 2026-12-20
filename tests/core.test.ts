@@ -10,18 +10,20 @@ import { createRng, rngInt, rngNext } from '../src/core/rng'
 import {
   chordCell,
   createGame,
+  cycleMark,
   getAdjacent,
   getCellMine,
   getCellVisual,
   isInBounds,
+  isCellMarkedQuestion,
   placeMines,
   remainingMines,
   revealCell,
   toggleFlag,
 } from '../src/core/board'
 import { defaultStats, loadStats, recordResult, saveStats } from '../src/core/storage'
-import { FLAG_FLAGGED, FLAG_MINE, FLAG_REVEALED } from '../src/core/types'
-import type { GameState, StatsState } from '../src/core/types'
+import { FLAG_FLAGGED, FLAG_MINE, FLAG_QUESTION, FLAG_REVEALED } from '../src/core/types'
+import type { GameRecord, GameState, StatsState } from '../src/core/types'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -759,6 +761,81 @@ describe('toggleFlag', () => {
 })
 
 // ---------------------------------------------------------------------------
+// cycleMark (three-state mark: unmarked -> flag -> question -> unmarked)
+// ---------------------------------------------------------------------------
+
+describe('cycleMark', () => {
+  it('cycles a hidden cell through unmarked -> flagged -> question -> unmarked', () => {
+    const state = createGame({ rows: 5, cols: 5, mines: 3 }, 7)
+    expect(state.status).toBe('ready')
+
+    // unmarked -> flagged
+    expect(cycleMark(state, 1, 1)).toBe(true)
+    expect(state.flagCount).toBe(1)
+    expect(getCellVisual(state, 1, 1)).toBe('flagged')
+    expect(isCellMarkedQuestion(state, 1, 1)).toBe(false)
+
+    // flagged -> question (the flag is removed, so the counter drops)
+    expect(cycleMark(state, 1, 1)).toBe(true)
+    expect(state.flagCount).toBe(0)
+    expect(getCellVisual(state, 1, 1)).toBe('question')
+    expect(isCellMarkedQuestion(state, 1, 1)).toBe(true)
+
+    // question -> unmarked
+    expect(cycleMark(state, 1, 1)).toBe(true)
+    expect(state.flagCount).toBe(0)
+    expect(getCellVisual(state, 1, 1)).toBe('hidden')
+    expect(isCellMarkedQuestion(state, 1, 1)).toBe(false)
+  })
+
+  it('bumps version on every change and leaves a full cycle net-neutral on flagCount', () => {
+    const state = createGame({ rows: 4, cols: 4, mines: 2 }, 3)
+    const v0 = state.version
+    cycleMark(state, 0, 0) // flag
+    expect(state.version).toBe(v0 + 1)
+    cycleMark(state, 0, 0) // question
+    expect(state.version).toBe(v0 + 2)
+    cycleMark(state, 0, 0) // unmarked
+    expect(state.version).toBe(v0 + 3)
+    // A full cycle returns to the same flagCount it started with.
+    expect(state.flagCount).toBe(0)
+    expect(remainingMines(state)).toBe(2)
+  })
+
+  it('refuses revealed, out-of-bounds, and terminal-state cells without bumping version', () => {
+    const state = createGame({ rows: 5, cols: 5, mines: 0 }, 1)
+    revealCell(state, 0, 0) // mines=0 -> the whole board reveals -> won
+    expect(state.status).toBe('won')
+    const v = state.version
+    expect(cycleMark(state, 0, 0)).toBe(false)
+    expect(state.version).toBe(v)
+
+    const playing = createGame({ rows: 5, cols: 5, mines: 5 }, 2)
+    revealCell(playing, 0, 0)
+    expect(playing.status).toBe('playing')
+    const pv = playing.version
+    expect(cycleMark(playing, -1, 0)).toBe(false)
+    expect(cycleMark(playing, 0, 5)).toBe(false)
+    expect(playing.version).toBe(pv)
+  })
+
+  it('a question mark never counts toward the mine counter and does not block revealing', () => {
+    const state = createGame({ rows: 4, cols: 4, mines: 1 }, 5)
+    // Mark a hidden cell as a question (flag then question); neither is a real flag.
+    cycleMark(state, 0, 0) // flag
+    cycleMark(state, 0, 0) // question
+    expect(state.flagCount).toBe(0)
+    expect(remainingMines(state)).toBe(1) // the question is not a flag
+    expect(getCellVisual(state, 0, 0)).toBe('question')
+    expect(isCellMarkedQuestion(state, 0, 0)).toBe(true)
+    // Unlike a flag, a question mark does not block revealing: the cell can still be opened.
+    revealCell(state, 0, 0)
+    expect(getCellVisual(state, 0, 0)).toBe('revealed')
+    expect(isCellMarkedQuestion(state, 0, 0)).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
 // chordCell
 // ---------------------------------------------------------------------------
 
@@ -1065,11 +1142,16 @@ describe('storage', () => {
   it('defaultStats returns fresh independent empty maps', () => {
     const a = defaultStats()
     const b = defaultStats()
-    expect(a).toEqual({ best: {}, won: {}, played: {} })
+    expect(a).toEqual({ best: {}, won: {}, played: {}, seconds: {}, history: {} })
     a.best.easy = 10
     a.won.easy = 1
     a.played.easy = 2
-    expect(b).toEqual({ best: {}, won: {}, played: {} })
+    a.seconds.easy = 30
+    a.history.easy = [{ w: 1, s: 30 }]
+    expect(b).toEqual({ best: {}, won: {}, played: {}, seconds: {}, history: {} })
+    // Mutating one preset's maps must not leak into another preset or into `b`.
+    expect(a.seconds.medium).toBeUndefined()
+    expect(a.history.medium).toBeUndefined()
   })
 
   it('loads defaults when storage is missing, corrupt, or not an object', () => {
@@ -1105,6 +1187,8 @@ describe('storage', () => {
       best: { easy: 32, giant: 120 },
       won: { easy: 2, giant: 1 },
       played: { easy: 5, giant: 3, medium: 1 },
+      seconds: { easy: 64, giant: 240 },
+      history: { easy: [{ w: 1, s: 32 }], giant: [{ w: 1, s: 120 }] },
     }
     saveStats(stats)
     expect(fake.setItem).toHaveBeenCalledTimes(1)
@@ -1144,6 +1228,8 @@ describe('storage', () => {
       best: { easy: 30, giant: 90 },
       won: { easy: 1, giant: 2 },
       played: { easy: 2, giant: 4 },
+      seconds: { easy: 30, giant: 90 },
+      history: { easy: [{ w: 1, s: 30 }], giant: [{ w: 1, s: 90 }] },
     }
     const before = JSON.stringify(original)
     const next = recordResult(original, 'easy', 'won', 12.9)
@@ -1153,22 +1239,47 @@ describe('storage', () => {
     expect(next.best).not.toBe(original.best)
     expect(next.won).not.toBe(original.won)
     expect(next.played).not.toBe(original.played)
+    expect(next.seconds).not.toBe(original.seconds)
+    expect(next.history).not.toBe(original.history)
+    // 12.9 floors to 12; the win adds to the easy seconds total and prepends the result.
     expect(next).toEqual({
       best: { easy: 12, giant: 90 },
       won: { easy: 2, giant: 2 },
       played: { easy: 3, giant: 4 },
+      seconds: { easy: 42, giant: 90 },
+      history: { easy: [{ w: 1, s: 12 }, { w: 1, s: 30 }], giant: [{ w: 1, s: 90 }] },
     })
   })
 
   it('recordResult records losses as played only and preserves other presets', () => {
-    const stats: StatsState = { best: { easy: 10 }, won: { easy: 2 }, played: { easy: 2 } }
+    const stats: StatsState = {
+      best: { easy: 10 },
+      won: { easy: 2 },
+      played: { easy: 2 },
+      seconds: { easy: 20 },
+      history: { easy: [{ w: 1, s: 10 }] },
+    }
     const lost = recordResult(stats, 'easy', 'lost', 5)
-    expect(lost).toEqual({ best: { easy: 10 }, won: { easy: 2 }, played: { easy: 3 } })
+    // A loss bumps played and prepends the result, but never touches best/won/seconds.
+    expect(lost).toEqual({
+      best: { easy: 10 },
+      won: { easy: 2 },
+      played: { easy: 3 },
+      seconds: { easy: 20 },
+      history: { easy: [{ w: 0, s: 5 }, { w: 1, s: 10 }] },
+    })
     expect(stats.played.easy).toBe(2)
+    expect(stats.history.easy).toEqual([{ w: 1, s: 10 }])
   })
 
   it('recordResult keeps the minimum best time and normalizes seconds to >= 1 integer', () => {
-    const base: StatsState = { best: { easy: 10 }, won: { easy: 2 }, played: { easy: 2 } }
+    const base: StatsState = {
+      best: { easy: 10 },
+      won: { easy: 2 },
+      played: { easy: 2 },
+      seconds: { easy: 20 },
+      history: { easy: [{ w: 1, s: 10 }] },
+    }
     expect(recordResult(base, 'easy', 'won', 25).best.easy).toBe(10)
     expect(recordResult(base, 'easy', 'won', 10).best.easy).toBe(10)
     expect(recordResult(base, 'easy', 'won', 5.9).best.easy).toBe(5)
@@ -1178,12 +1289,20 @@ describe('storage', () => {
 
     const empty = defaultStats()
     const first = recordResult(empty, 'medium', 'won', 44.7)
-    expect(first).toEqual({ best: { medium: 44 }, won: { medium: 1 }, played: { medium: 1 } })
-    expect(empty).toEqual({ best: {}, won: {}, played: {} })
+    expect(first).toEqual({
+      best: { medium: 44 },
+      won: { medium: 1 },
+      played: { medium: 1 },
+      seconds: { medium: 44 },
+      history: { medium: [{ w: 1, s: 44 }] },
+    })
+    expect(empty).toEqual({ best: {}, won: {}, played: {}, seconds: {}, history: {} })
     expect(recordResult(first, 'giant', 'lost', 12)).toEqual({
       best: { medium: 44 },
       won: { medium: 1 },
       played: { medium: 1, giant: 1 },
+      seconds: { medium: 44 },
+      history: { medium: [{ w: 1, s: 44 }], giant: [{ w: 0, s: 12 }] },
     })
   })
 

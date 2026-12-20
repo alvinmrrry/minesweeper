@@ -29,6 +29,8 @@ export interface RngState {
 export const FLAG_MINE = 1
 export const FLAG_REVEALED = 2
 export const FLAG_FLAGGED = 4
+/** Classic third mark state ("?"): a suspicion marker, never counted as a flag. */
+export const FLAG_QUESTION = 8
 
 export type GameStatus = 'ready' | 'playing' | 'won' | 'lost'
 
@@ -40,7 +42,7 @@ export interface GameState {
   rng: RngState
   /** false until the first reveal places the mines */
   minesPlaced: boolean
-  /** bitmask per cell: FLAG_MINE | FLAG_REVEALED | FLAG_FLAGGED */
+  /** bitmask per cell: FLAG_MINE | FLAG_REVEALED | FLAG_FLAGGED | FLAG_QUESTION */
   cells: Uint8Array
   /** adjacent mine count per cell (0..8; 0 before mines are placed) */
   adjacent: Uint8Array
@@ -61,12 +63,24 @@ export interface RevealResult {
 }
 
 /** Derived per-cell visual state used by renderers. */
-export type CellVisual = 'hidden' | 'flagged' | 'revealed'
+export type CellVisual = 'hidden' | 'flagged' | 'question' | 'revealed'
 
-/** Persisted per-preset stats (best time in whole seconds). */
+/** One finished game, newest-first in StatsState.history. */
+export interface GameRecord {
+  /** 1 = won, 0 = lost */
+  w: 0 | 1
+  /** elapsed seconds (floored, >= 1) */
+  s: number
+}
+
+/** Persisted per-preset stats (whole seconds). */
 export interface StatsState {
   /** best completion time in seconds per preset id */
   best: Partial<Record<PresetId, number>>
   won: Partial<Record<PresetId, number>>
   played: Partial<Record<PresetId, number>>
+  /** total seconds spent on won games per preset id (for average-win stats) */
+  seconds: Partial<Record<PresetId, number>>
+  /** recent results per preset id, newest first, capped at HISTORY_LIMIT */
+  history: Partial<Record<PresetId, GameRecord[]>>
 }

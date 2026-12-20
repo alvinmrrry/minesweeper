@@ -4,9 +4,14 @@
  * Uses the pure viewport math from ./viewport.ts and palette from ./theme.ts.
  * Renders on demand (no rAF loop required; controller calls render()).
  * Only draws visible cells (culling via visibleCellRange) so the 100x100 board stays fast.
+ *
+ * Structure: render() orchestrates; the repeated "iterate visible cells and paint
+ * each matching tile" skeleton lives in the private paintTiles() helper, and each
+ * visual layer (hidden tiles, bevels, revealed backgrounds, glyphs, highlights)
+ * is a small pass built on top of it.
  */
 import { CELL_SIZE } from '../core/constants'
-import { FLAG_FLAGGED, FLAG_MINE, FLAG_REVEALED, type GameState } from '../core/types'
+import { FLAG_FLAGGED, FLAG_MINE, FLAG_QUESTION, FLAG_REVEALED, type GameState } from '../core/types'
 import { numberColor, THEME } from './theme'
 import {
   boardToScreen,
@@ -88,6 +93,8 @@ const BOARD_FRAME_WIDTH = 2
 const NUMBER_FONT_FAMILY = 'system-ui, -apple-system, "Segoe UI", Arial, sans-serif'
 const NUMBER_TEXT = ['', '1', '2', '3', '4', '5', '6', '7', '8']
 const NUMBER_FONT_WEIGHT = 700
+/** Question-mark glyph size relative to the drawn cell size. */
+const QUESTION_FONT_RATIO = 0.58
 
 function clampInt(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min
@@ -99,6 +106,14 @@ function clampInt(value: number, min: number, max: number): number {
 
 function viewportsEqual(a: Viewport, b: Viewport): boolean {
   return a.x === b.x && a.y === b.y && a.zoom === b.zoom
+}
+
+/** Visible cell range used by every batched paint pass. */
+interface TileGeometry {
+  rowStart: number
+  colStart: number
+  rowCount: number
+  colCount: number
 }
 
 /* -------------------------------------------------------------------------- */
@@ -196,6 +211,15 @@ function drawFlagGlyph(
   ctx.lineTo(poleX, topY + s * 0.29)
   ctx.closePath()
   ctx.fill()
+}
+
+function drawQuestionGlyph(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, cellPx: number): void {
+  const fontSize = Math.max(1, cellPx * QUESTION_FONT_RATIO)
+  ctx.font = `${NUMBER_FONT_WEIGHT} ${fontSize.toFixed(2)}px ${NUMBER_FONT_FAMILY}`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = THEME.questionColor
+  ctx.fillText('?', x + w / 2, y + h / 2)
 }
 
 function drawWrongFlagCross(
@@ -435,6 +459,122 @@ export class BoardRenderer {
     return cell
   }
 
+  /**
+   * Iterate the visible cell range and call `draw` for every tile whose bits match
+   * `match`. Shared skeleton for all batched passes so the 10,000-cell giant board
+   * at fit zoom does not switch fillStyle per cell.
+   */
+  private paintTiles(
+    ctx: CanvasRenderingContext2D,
+    game: GameState,
+    geo: TileGeometry,
+    match: (bits: number, row: number, col: number) => boolean,
+    draw: (ctx: CanvasRenderingContext2D, x0: number, y0: number, w: number, h: number) => void,
+  ): void {
+    const cells = game.cells
+    const cols = game.config.cols
+    for (let ri = 0; ri < geo.rowCount; ri++) {
+      const row = geo.rowStart + ri
+      const y0 = this.yEdges[ri]
+      const h = this.yEdges[ri + 1] - y0
+      if (h <= 0) continue
+      const rowBase = row * cols
+      for (let ci = 0; ci < geo.colCount; ci++) {
+        const col = geo.colStart + ci
+        const bits = cells[rowBase + col]
+        if (!match(bits, row, col)) continue
+        const x0 = this.xEdges[ci]
+        const w = this.xEdges[ci + 1] - x0
+        if (w <= 0) continue
+        draw(ctx, x0, y0, w, h)
+      }
+    }
+  }
+
+  /** Base fill + bevel (or tiny-grid LOD) for every hidden tile, skipping the pressed cell. */
+  private paintHiddenTiles(
+    ctx: CanvasRenderingContext2D,
+    game: GameState,
+    geo: TileGeometry,
+    pressedHidden: boolean,
+    pointerRow: number,
+    pointerCol: number,
+    drawBevel: boolean,
+    cellPx: number,
+  ): void {
+    const cells = game.cells
+    const skip = (row: number, col: number): boolean =>
+      pressedHidden && row === pointerRow && col === pointerCol
+    const hidden = (bits: number, row: number, col: number): boolean =>
+      !(bits & FLAG_REVEALED) && !skip(row, col)
+
+    ctx.fillStyle = THEME.hiddenFill
+    this.paintTiles(ctx, game, geo, hidden, (c, x0, y0, w, h) => c.fillRect(x0, y0, w, h))
+
+    if (drawBevel) {
+      const bevelBase = Math.max(1, Math.floor(cellPx * 0.12))
+      const bevelFor = (w: number, h: number): number => {
+        const minDim = w < h ? w : h
+        const maxBevel = Math.floor((minDim - 1) / 2)
+        if (maxBevel < 1) return 1
+        return Math.min(bevelBase, maxBevel)
+      }
+
+      ctx.fillStyle = THEME.hiddenLight
+      this.paintTiles(ctx, game, geo, hidden, (c, x0, y0, w, h) => {
+        const bevel = bevelFor(w, h)
+        c.fillRect(x0, y0, w, Math.min(bevel, h))
+        c.fillRect(x0, y0, Math.min(bevel, w), h)
+      })
+
+      ctx.fillStyle = THEME.hiddenDark
+      this.paintTiles(ctx, game, geo, hidden, (c, x0, y0, w, h) => {
+        const bevel = bevelFor(w, h)
+        const bw = Math.min(bevel, w)
+        const bh = Math.min(bevel, h)
+        c.fillRect(x0, y0 + h - bh, w, bh)
+        c.fillRect(x0 + w - bw, y0, bw, h)
+      })
+    } else if (cellPx >= 3) {
+      // Tiny cells: a 1px grid separates tiles far more cheaply than 4 bevel rects.
+      ctx.fillStyle = THEME.hiddenDark
+      this.paintTiles(ctx, game, geo, hidden, (c, x0, y0, w, h) => {
+        c.fillRect(x0, y0 + h - 1, w, 1)
+        c.fillRect(x0 + w - 1, y0, 1, h)
+      })
+    }
+  }
+
+  /** Revealed-cell backgrounds (normal + exploded mine background on loss) and inset grid lines. */
+  private paintRevealedTiles(
+    ctx: CanvasRenderingContext2D,
+    game: GameState,
+    geo: TileGeometry,
+    lost: boolean,
+    drawGrid: boolean,
+  ): void {
+    const revealedBg = (bits: number): boolean =>
+      (bits & FLAG_REVEALED) !== 0 && !(lost && (bits & FLAG_MINE) !== 0)
+    const exploded = (bits: number): boolean =>
+      (bits & FLAG_REVEALED) !== 0 && (bits & FLAG_MINE) !== 0
+
+    ctx.fillStyle = THEME.revealedFill
+    this.paintTiles(ctx, game, geo, revealedBg, (c, x0, y0, w, h) => c.fillRect(x0, y0, w, h))
+
+    if (lost) {
+      ctx.fillStyle = THEME.mineExplodedBg
+      this.paintTiles(ctx, game, geo, exploded, (c, x0, y0, w, h) => c.fillRect(x0, y0, w, h))
+    }
+
+    if (drawGrid) {
+      ctx.fillStyle = THEME.revealedLine
+      this.paintTiles(ctx, game, geo, revealedBg, (c, x0, y0, w, h) => {
+        c.fillRect(x0, y0 + h - 1, w, 1)
+        c.fillRect(x0 + w - 1, y0, 1, h)
+      })
+    }
+  }
+
   /** Draw the current game state. When status === 'lost', reveal all mines and mark wrong flags. */
   render(pointer?: PointerState | null): void {
     if (this.destroyed) return
@@ -517,15 +657,11 @@ export class BoardRenderer {
       return
     }
 
-    const colCount = colEnd - colStart
-    const rowCount = rowEnd - rowStart
-    if (this.xEdges.length < colCount + 1) this.xEdges = new Array(colCount + 1)
-    if (this.yEdges.length < rowCount + 1) this.yEdges = new Array(rowCount + 1)
-    for (let i = 0; i <= colCount; i++) {
-      this.xEdges[i] = Math.round(originX + (colStart + i) * cellPx)
-    }
-    for (let i = 0; i <= rowCount; i++) {
-      this.yEdges[i] = Math.round(originY + (rowStart + i) * cellPx)
+    const geo: TileGeometry = {
+      rowStart,
+      colStart,
+      rowCount: rowEnd - rowStart,
+      colCount: colEnd - colStart,
     }
 
     const drawText = shouldDrawText(cellPx)
@@ -563,112 +699,16 @@ export class BoardRenderer {
     const pressedActive = pointerInBounds && !!pointer?.pressed
     const chordActive = pointerInBounds && !!pointer?.chord
 
-    const cells = game.cells
     const adjacent = game.adjacent
-    const bevelBase = Math.max(1, Math.floor(cellPx * 0.12))
     const pressedHidden =
       pressedActive &&
       pointerRow >= rowStart &&
       pointerRow < rowEnd &&
       pointerCol >= colStart &&
       pointerCol < colEnd &&
-      !(cells[pointerRow * cols + pointerCol] & FLAG_REVEALED)
+      !(game.cells[pointerRow * cols + pointerCol] & FLAG_REVEALED)
 
-    // Batched tile passes: draw all hidden/flagged tiles grouped by fill style so the
-    // 10,000-cell giant board at fit zoom does not switch fillStyle per cell.
-    ctx.fillStyle = THEME.hiddenFill
-    for (let ri = 0; ri < rowCount; ri++) {
-      const row = rowStart + ri
-      const y0 = this.yEdges[ri]
-      const h = this.yEdges[ri + 1] - y0
-      if (h <= 0) continue
-      const rowBase = row * cols
-      for (let ci = 0; ci < colCount; ci++) {
-        const col = colStart + ci
-        const bits = cells[rowBase + col]
-        if (bits & FLAG_REVEALED) continue
-        if (pressedHidden && row === pointerRow && col === pointerCol) continue
-        const x0 = this.xEdges[ci]
-        const w = this.xEdges[ci + 1] - x0
-        if (w <= 0) continue
-        ctx.fillRect(x0, y0, w, h)
-      }
-    }
-
-    if (drawBevel) {
-      ctx.fillStyle = THEME.hiddenLight
-      for (let ri = 0; ri < rowCount; ri++) {
-        const row = rowStart + ri
-        const y0 = this.yEdges[ri]
-        const h = this.yEdges[ri + 1] - y0
-        if (h <= 0) continue
-        const rowBase = row * cols
-        for (let ci = 0; ci < colCount; ci++) {
-          const col = colStart + ci
-          const bits = cells[rowBase + col]
-          if (bits & FLAG_REVEALED) continue
-          if (pressedHidden && row === pointerRow && col === pointerCol) continue
-          const x0 = this.xEdges[ci]
-          const w = this.xEdges[ci + 1] - x0
-          if (w <= 0) continue
-          const minDim = w < h ? w : h
-          const maxBevel = Math.floor((minDim - 1) / 2)
-          let bevel = bevelBase
-          if (maxBevel < 1) bevel = 1
-          else if (bevel > maxBevel) bevel = maxBevel
-          ctx.fillRect(x0, y0, w, Math.min(bevel, h))
-          ctx.fillRect(x0, y0, Math.min(bevel, w), h)
-        }
-      }
-
-      ctx.fillStyle = THEME.hiddenDark
-      for (let ri = 0; ri < rowCount; ri++) {
-        const row = rowStart + ri
-        const y0 = this.yEdges[ri]
-        const h = this.yEdges[ri + 1] - y0
-        if (h <= 0) continue
-        const rowBase = row * cols
-        for (let ci = 0; ci < colCount; ci++) {
-          const col = colStart + ci
-          const bits = cells[rowBase + col]
-          if (bits & FLAG_REVEALED) continue
-          if (pressedHidden && row === pointerRow && col === pointerCol) continue
-          const x0 = this.xEdges[ci]
-          const w = this.xEdges[ci + 1] - x0
-          if (w <= 0) continue
-          const minDim = w < h ? w : h
-          const maxBevel = Math.floor((minDim - 1) / 2)
-          let bevel = bevelBase
-          if (maxBevel < 1) bevel = 1
-          else if (bevel > maxBevel) bevel = maxBevel
-          const bw = Math.min(bevel, w)
-          const bh = Math.min(bevel, h)
-          ctx.fillRect(x0, y0 + h - bh, w, bh)
-          ctx.fillRect(x0 + w - bw, y0, bw, h)
-        }
-      }
-    } else if (cellPx >= 3) {
-      // Tiny cells: a 1px grid separates tiles far more cheaply than 4 bevel rects.
-      ctx.fillStyle = THEME.hiddenDark
-      for (let ri = 0; ri < rowCount; ri++) {
-        const row = rowStart + ri
-        const y0 = this.yEdges[ri]
-        const h = this.yEdges[ri + 1] - y0
-        if (h <= 0) continue
-        const rowBase = row * cols
-        for (let ci = 0; ci < colCount; ci++) {
-          const col = colStart + ci
-          const bits = cells[rowBase + col]
-          if (bits & FLAG_REVEALED) continue
-          if (pressedHidden && row === pointerRow && col === pointerCol) continue
-          const x0 = this.xEdges[ci]
-          const w = this.xEdges[ci + 1] - x0
-          if (w <= 0) continue
-          ctx.fillRect(x0, y0 + h - 1, w, 1)
-          ctx.fillRect(x0 + w - 1, y0, 1, h)
-        }
-      }
-    }
+    this.paintHiddenTiles(ctx, game, geo, pressedHidden, pointerRow, pointerCol, drawBevel, cellPx)
 
     if (pressedHidden) {
       const ri = pointerRow - rowStart
@@ -680,70 +720,11 @@ export class BoardRenderer {
       if (w > 0 && h > 0) drawHiddenTile(ctx, x0, y0, w, h, cellPx, true)
     }
 
-    // Revealed cell backgrounds (normal + exploded mine background on loss).
-    ctx.fillStyle = THEME.revealedFill
-    for (let ri = 0; ri < rowCount; ri++) {
-      const row = rowStart + ri
-      const y0 = this.yEdges[ri]
-      const h = this.yEdges[ri + 1] - y0
-      if (h <= 0) continue
-      const rowBase = row * cols
-      for (let ci = 0; ci < colCount; ci++) {
-        const col = colStart + ci
-        const bits = cells[rowBase + col]
-        if (!(bits & FLAG_REVEALED)) continue
-        if (lost && bits & FLAG_MINE) continue
-        const x0 = this.xEdges[ci]
-        const w = this.xEdges[ci + 1] - x0
-        if (w <= 0) continue
-        ctx.fillRect(x0, y0, w, h)
-      }
-    }
-    if (lost) {
-      ctx.fillStyle = THEME.mineExplodedBg
-      for (let ri = 0; ri < rowCount; ri++) {
-        const row = rowStart + ri
-        const y0 = this.yEdges[ri]
-        const h = this.yEdges[ri + 1] - y0
-        if (h <= 0) continue
-        const rowBase = row * cols
-        for (let ci = 0; ci < colCount; ci++) {
-          const col = colStart + ci
-          const bits = cells[rowBase + col]
-          if (!(bits & FLAG_REVEALED) || !(bits & FLAG_MINE)) continue
-          const x0 = this.xEdges[ci]
-          const w = this.xEdges[ci + 1] - x0
-          if (w <= 0) continue
-          ctx.fillRect(x0, y0, w, h)
-        }
-      }
-    }
-
-    if (drawGrid) {
-      ctx.fillStyle = THEME.revealedLine
-      for (let ri = 0; ri < rowCount; ri++) {
-        const row = rowStart + ri
-        const y0 = this.yEdges[ri]
-        const h = this.yEdges[ri + 1] - y0
-        if (h <= 0) continue
-        const rowBase = row * cols
-        for (let ci = 0; ci < colCount; ci++) {
-          const col = colStart + ci
-          const bits = cells[rowBase + col]
-          if (!(bits & FLAG_REVEALED)) continue
-          if (lost && bits & FLAG_MINE) continue
-          const x0 = this.xEdges[ci]
-          const w = this.xEdges[ci + 1] - x0
-          if (w <= 0) continue
-          ctx.fillRect(x0, y0 + h - 1, w, 1)
-          ctx.fillRect(x0 + w - 1, y0, 1, h)
-        }
-      }
-    }
+    this.paintRevealedTiles(ctx, game, geo, lost, drawGrid)
 
     // Glyphs, numbers and pointer highlights.
-    for (let ri = 0; ri < rowCount; ri++) {
-      const row = rowStart + ri
+    for (let ri = 0; ri < geo.rowCount; ri++) {
+      const row = geo.rowStart + ri
       const y0 = this.yEdges[ri]
       const h = this.yEdges[ri + 1] - y0
       if (h <= 0) continue
@@ -751,10 +732,10 @@ export class BoardRenderer {
       const chordRow = chordActive && Math.abs(row - pointerRow) <= 1
       const isPointerRow = row === pointerRow
 
-      for (let ci = 0; ci < colCount; ci++) {
-        const col = colStart + ci
+      for (let ci = 0; ci < geo.colCount; ci++) {
+        const col = geo.colStart + ci
         const idx = rowBase + col
-        const bits = cells[idx]
+        const bits = game.cells[idx]
         const x0 = this.xEdges[ci]
         const w = this.xEdges[ci + 1] - x0
         if (w <= 0) continue
@@ -787,6 +768,9 @@ export class BoardRenderer {
           }
         } else if (lost && bits & FLAG_MINE) {
           drawMineGlyph(ctx, x0, y0, w, h, mineDetail, false)
+        } else if (bits & FLAG_QUESTION) {
+          // '?' suspicion mark on a hidden, unflagged tile.
+          drawQuestionGlyph(ctx, x0, y0, w, h, cellPx)
         }
 
         if (isChord) {

@@ -8,9 +8,9 @@
  * inside #presets from PRESETS.
  *
  * Interactions:
- *  - Left click: revealCell. Right click (contextmenu prevented): toggleFlag. Middle click or both
- *    buttons on a cell: chordCell. Drag with left button past ~5px pans instead of revealing
- *    (reveal only on pointerup when not dragged). Wheel zooms around cursor.
+ *  - Left click: revealCell. Right click (contextmenu prevented): cycleMark (three-state).
+ *    Middle click or both buttons on a cell: chordCell. Drag with left button past ~5px pans
+ *    instead of revealing (reveal only on pointerup when not dragged). Wheel zooms around cursor.
  *  - Keyboard: R restart, F fit, +/- zoom, 1-4 select preset (ignore when typing in inputs).
  *  - Timer starts when status becomes 'playing' (first reveal) and freezes on won/lost.
  *  - On win/lose: overlay with title/detail, record stats (recordResult + saveStats), update best time.
@@ -24,6 +24,7 @@ import {
 import {
   chordCell,
   createGame,
+  cycleMark,
   getAdjacent,
   getCellMine,
   getCellVisual,
@@ -31,9 +32,9 @@ import {
   placeMines,
   remainingMines,
   revealCell,
-  toggleFlag,
 } from '../core/board'
 import { loadStats, recordResult, saveStats } from '../core/storage'
+import { clearSession, loadSession, restoreGame, saveSession } from '../core/session'
 import type { GameState, PresetId, StatsState } from '../core/types'
 import { FLAG_FLAGGED } from '../core/types'
 import { BoardRenderer, type PointerState } from '../render/renderer'
@@ -207,6 +208,65 @@ export function startApp(): void {
   let terminalHandled = false
   let flagOverflowToastShown = false
   let toastTimeout: number | null = null
+
+  // ---------------------------------------------------------------------------
+  // Session persistence (resume where you left off)
+  //
+  // The live GameState (bit arrays + timer offset) is mirrored to localStorage after
+  // every mutation and on pagehide/visibilitychange. Terminal games are never
+  // restorable: the key is cleared when a game ends.
+  // ---------------------------------------------------------------------------
+
+  function currentElapsedMs(): number {
+    if (timerRunning) {
+      return Math.max(0, performance.now() - timerStartPerf)
+    }
+    return timerElapsed * 1000
+  }
+
+  function persistSession(): void {
+    saveSession(game, currentElapsedMs())
+  }
+
+  /**
+   * Restores the in-progress game from localStorage, if any. Returns true when a
+   * restorable session was found and applied; false otherwise (caller then starts a
+   * fresh game). The timer is rewound to the saved offset so the countdown continues
+   * where the player left off.
+   */
+  function restoreSession(): boolean {
+    const session = loadSession()
+    if (!session) return false
+    const restored = restoreGame(session)
+    if (!restored) {
+      clearSession()
+      return false
+    }
+    game = restored
+    // Rewind the timer to the saved offset. A 'ready' game has no elapsed time.
+    if (session.status === 'playing' && session.elapsedMs > 0) {
+      timerRunning = true
+      timerStartPerf = performance.now() - session.elapsedMs
+      timerElapsed = session.elapsedMs / 1000
+    } else {
+      timerRunning = false
+      timerStartPerf = 0
+      timerElapsed = 0
+    }
+    terminalHandled = false
+    flagOverflowToastShown = false
+    timerEl.textContent = formatTimer(timerElapsed)
+    restartBtn.textContent = '🙂'
+    syncPresetButtons()
+    refreshBestLabel()
+    renderer.setGame(game)
+    renderer.fit()
+    updateZoomLabel()
+    updateHud()
+    render()
+    showToast('已恢复上次对局', 2000)
+    return true
+  }
 
   const presetButtons: HTMLButtonElement[] = []
 
@@ -387,6 +447,7 @@ export function startApp(): void {
     if ((game.status === 'won' || game.status === 'lost') && !terminalHandled) {
       handleTerminal(game.status)
     }
+    persistSession()
     updateHud()
     render()
   }
@@ -401,9 +462,9 @@ export function startApp(): void {
     afterMutation()
   }
 
-  function toggleAt(cell: Cell): void {
+  function markAt(cell: Cell): void {
     hover = cell
-    toggleFlag(game, cell.row, cell.col)
+    cycleMark(game, cell.row, cell.col)
     afterMutation()
   }
 
@@ -451,11 +512,11 @@ export function startApp(): void {
   function flagAtTouch(x: number, y: number): void {
     const cell = pointToCell(x, y)
     if (!cell) return
-    toggleAt(cell)
+    markAt(cell)
     vibrate(30)
     if (!touchHintShown) {
       touchHintShown = true
-      showToast('点按翻开 · 长按插旗 · 双击和弦 · 双指缩放', 2600)
+      showToast('点按翻开 · 长按标记（旗→?→无） · 双击和弦 · 双指缩放', 2600)
     }
   }
 
@@ -724,7 +785,7 @@ export function startApp(): void {
         cancelLeftGesture()
         beginChord(cell)
       } else if (!chordFired) {
-        toggleAt(cell)
+        markAt(cell)
       }
     }
   })
@@ -924,7 +985,17 @@ export function startApp(): void {
   // Single timer interval for the app's lifetime; restarts only reset the state it reads.
   window.setInterval(tickTimer, 100)
 
-  startNewGame(currentPresetId)
+  // Resume an in-progress game when one was saved; otherwise start a fresh game.
+  if (!restoreSession()) {
+    startNewGame(currentPresetId)
+  }
+
+  // Mirror the live game to storage when the tab is hidden or the page is about to
+  // be discarded, so a reload/restore always has the latest state.
+  window.addEventListener('pagehide', () => persistSession())
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') persistSession()
+  })
 
   // DEV-only inspection/automation handle for browser QA (stripped from production builds).
   if (import.meta.env.DEV) {
