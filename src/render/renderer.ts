@@ -664,6 +664,18 @@ export class BoardRenderer {
       colCount: colEnd - colStart,
     }
 
+    // Precompute screen-space tile edges for every visible row/column. Every
+    // paint pass indexes into these arrays, so they must be populated before
+    // drawing; otherwise tile widths/heights are NaN and nothing is painted.
+    if (this.xEdges.length < geo.colCount + 1) this.xEdges = new Array(geo.colCount + 1)
+    if (this.yEdges.length < geo.rowCount + 1) this.yEdges = new Array(geo.rowCount + 1)
+    for (let i = 0; i <= geo.colCount; i++) {
+      this.xEdges[i] = Math.round(originX + (colStart + i) * cellPx)
+    }
+    for (let i = 0; i <= geo.rowCount; i++) {
+      this.yEdges[i] = Math.round(originY + (rowStart + i) * cellPx)
+    }
+
     const drawText = shouldDrawText(cellPx)
     const drawGrid = shouldDrawGrid(cellPx)
     const drawBevel = shouldDrawBevel(cellPx)

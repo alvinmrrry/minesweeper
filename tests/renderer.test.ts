@@ -194,3 +194,59 @@ describe('BoardRenderer resize fallback (regression)', () => {
     renderer.destroy()
   })
 })
+
+describe('BoardRenderer render (regression)', () => {
+  it('paints hidden tiles at finite, on-canvas coordinates', () => {
+    const rects: number[][] = []
+    const ctx = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      font: '',
+      textAlign: '',
+      textBaseline: '',
+      lineCap: '',
+      lineJoin: '',
+      save() {},
+      restore() {},
+      setTransform() {},
+      fillRect(...args: number[]) {
+        rects.push(args)
+      },
+      strokeRect() {},
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      closePath() {},
+      fill() {},
+      stroke() {},
+      arc() {},
+      fillText() {},
+    } as unknown as CanvasRenderingContext2D
+
+    const canvas = {
+      clientWidth: 800,
+      clientHeight: 600,
+      width: 800,
+      height: 600,
+      getContext: () => ctx,
+    } as unknown as HTMLCanvasElement
+
+    const renderer = new BoardRenderer(canvas, { cellSize: 28 })
+    renderer.setGame(createGame({ rows: 16, cols: 16, mines: 40 }, 1))
+    renderer.fit()
+    renderer.render()
+
+    // Every fillRect must have finite arguments (no NaN coordinates).
+    expect(rects.length).toBeGreaterThan(0)
+    for (const args of rects) {
+      for (const value of args) expect(Number.isFinite(value)).toBe(true)
+    }
+
+    // The 16x16 hidden board must produce at least 256 non-degenerate tile rects.
+    const tiles = rects.filter((r) => r[2] > 0 && r[3] > 0 && r[2] <= 40 && r[3] <= 40)
+    expect(tiles.length).toBeGreaterThanOrEqual(16 * 16)
+
+    renderer.destroy()
+  })
+})
