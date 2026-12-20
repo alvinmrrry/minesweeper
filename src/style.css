@@ -294,11 +294,12 @@ body {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  overflow: hidden;
+  overflow: visible;
   background:
     radial-gradient(circle at 50% 42%, rgba(30, 58, 95, 0.42), transparent 72%),
     linear-gradient(180deg, #080e1a, #060a13);
   isolation: isolate;
+  z-index: 1;
 }
 
 #board {
@@ -312,6 +313,7 @@ body {
   user-select: none;
   -webkit-user-select: none;
   outline: none;
+  z-index: 2;
 }
 
 #board.panning {
