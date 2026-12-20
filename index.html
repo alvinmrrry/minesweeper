@@ -32,6 +32,7 @@
         </div>
 
         <div class="actions">
+          <button id="stats-btn" type="button" title="统计" aria-label="统计">📊</button>
           <button id="zoom-out" type="button" title="缩小 (-)" aria-label="缩小">−</button>
           <span id="zoom-label" title="当前缩放">100%</span>
           <button id="zoom-in" type="button" title="放大 (+)" aria-label="放大">+</button>
@@ -52,6 +53,18 @@
         </div>
         <div id="toast" role="status" aria-live="polite" hidden></div>
       </main>
+
+      <!-- Stats modal: global overlay triggered from the toolbar. -->
+      <div id="stats-modal" hidden>
+        <div class="stats-backdrop"></div>
+        <div class="stats-card" role="dialog" aria-modal="true" aria-labelledby="stats-title">
+          <div class="stats-header">
+            <span id="stats-title" class="stats-title">📊 统计</span>
+            <button id="stats-close" type="button" aria-label="关闭">×</button>
+          </div>
+          <div class="stats-body" id="stats-body"></div>
+        </div>
+      </div>
 
       <footer id="hint">
         <span>左键翻开</span><span>右键插旗</span><span>中键 / 左右键同按 和弦</span><span>拖拽平移</span><span>滚轮缩放</span>

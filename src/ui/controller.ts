@@ -35,6 +35,7 @@ import {
 } from '../core/board'
 import { loadStats, recordResult, saveStats } from '../core/storage'
 import { clearSession, loadSession, restoreGame, saveSession } from '../core/session'
+import { dailySeed, parseDailyParam } from '../core/daily'
 import type { GameState, PresetId, StatsState } from '../core/types'
 import { FLAG_FLAGGED } from '../core/types'
 import { BoardRenderer, type PointerState } from '../render/renderer'
@@ -127,6 +128,22 @@ function parsePresetId(search: string): PresetId {
   return DEFAULT_PRESET_ID
 }
 
+/**
+ * Parses the ?daily= query parameter into a date key, or null for normal mode.
+ * An empty value (?daily=) means today; an invalid value falls back to normal mode.
+ */
+function parseDailyKey(search: string): string | null {
+  return parseDailyParam(new URLSearchParams(search).get('daily'))
+}
+
+/**
+ * Seed for a new game: deterministic for a given daily date key, otherwise
+ * time-based. Shared by the initial game construction and startNewGame().
+ */
+function seedForNewGame(dailyKey: string | null): number {
+  return dailyKey !== null ? dailySeed(dailyKey) : Date.now() >>> 0
+}
+
 function byId<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id)
   if (!el) throw new Error(`Missing required element #${id}`)
@@ -171,13 +188,21 @@ export function startApp(): void {
   const overlayRestartBtn = byId<HTMLButtonElement>('overlay-restart')
   const toastEl = byId<HTMLElement>('toast')
   const bestTimeEl = byId<HTMLElement>('best-time')
+  const statsBtn = byId<HTMLButtonElement>('stats-btn')
+  const statsModalEl = byId<HTMLElement>('stats-modal')
+  const statsBodyEl = byId<HTMLElement>('stats-body')
+  const statsCloseBtn = byId<HTMLButtonElement>('stats-close')
 
   const renderer = new BoardRenderer(canvas, { cellSize: CELL_SIZE })
-  let currentPresetId: PresetId = parsePresetId(window.location.search)
+  const search = window.location.search
+  // ?daily= activates the daily challenge: a fixed medium board with a deterministic
+  // seed derived from the date key. It takes precedence over ?preset=.
+  let dailyKey: string | null = parseDailyKey(search)
+  let currentPresetId: PresetId = dailyKey !== null ? 'medium' : parsePresetId(search)
   const initialPreset = getPreset(currentPresetId)
   let game: GameState = createGame(
     { rows: initialPreset.rows, cols: initialPreset.cols, mines: initialPreset.mines },
-    Date.now() >>> 0,
+    seedForNewGame(dailyKey),
   )
 
   // Input state
@@ -225,6 +250,9 @@ export function startApp(): void {
   }
 
   function persistSession(): void {
+    // Daily mode never writes the session, so an in-progress normal game is never
+    // clobbered by a daily challenge played in the same tab.
+    if (dailyKey !== null) return
     saveSession(game, currentElapsedMs())
   }
 
@@ -323,6 +351,78 @@ export function startApp(): void {
     toastEl.hidden = true
   }
 
+  // ---------------------------------------------------------------------------
+  // Stats modal
+  //
+  // A global overlay (not tied to the board) showing per-preset aggregates and a
+  // recent-results strip for the active preset. Opened from the toolbar button or
+  // closed via the header button, backdrop click, or Escape.
+  // ---------------------------------------------------------------------------
+
+  function formatSecondsLabel(seconds: number | undefined): string {
+    if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return '—'
+    return `${Math.floor(seconds)}s`
+  }
+
+  function winRateLabel(won: number, played: number): string {
+    if (played <= 0) return '—'
+    return `${Math.round((won / played) * 100)}%`
+  }
+
+  function dim(value: string): string {
+    return value === '—' || value === '0' ? ' class="stats-dim"' : ''
+  }
+
+  function renderStats(): void {
+    const stats = loadStats()
+    let html = '<table class="stats-table"><thead><tr>'
+    html += '<th>难度</th><th>场次</th><th>胜</th><th>胜率</th><th>最佳</th>'
+    html += '</tr></thead><tbody>'
+    for (const preset of PRESETS) {
+      const played = stats.played[preset.id] ?? 0
+      const won = stats.won[preset.id] ?? 0
+      const isCurrent = preset.id === currentPresetId
+      const rate = winRateLabel(won, played)
+      const best = formatSecondsLabel(stats.best[preset.id])
+      html += '<tr>'
+      html += `<td class="stats-preset${isCurrent ? ' stats-current' : ''}">${preset.name}${isCurrent ? ' <span class="stats-current-tag">当前</span>' : ''}</td>`
+      html += `<td${dim(String(played))}>${played}</td>`
+      html += `<td${dim(String(won))}>${won}</td>`
+      html += `<td${dim(rate)}>${rate}</td>`
+      html += `<td${dim(best)}>${best}</td>`
+      html += '</tr>'
+    }
+    html += '</tbody></table>'
+
+    const history = Array.isArray(stats.history[currentPresetId]) ? stats.history[currentPresetId]! : []
+    html += '<div class="stats-section">'
+    html += `<div class="stats-section-title">近期 · ${getPreset(currentPresetId).name}</div>`
+    if (history.length === 0) {
+      html += '<div class="stats-empty">暂无对局记录</div>'
+    } else {
+      html += '<div class="stats-history">'
+      for (const rec of history) {
+        const label = rec.w === 1 ? '胜' : '负'
+        html += `<span class="stats-dot ${rec.w === 1 ? 'won' : 'lost'}" title="${label} · ${rec.s}s"></span>`
+      }
+      html += '</div>'
+    }
+    html += '</div>'
+
+    statsBodyEl.innerHTML = html
+  }
+
+  function openStatsModal(): void {
+    renderStats()
+    statsModalEl.hidden = false
+    statsCloseBtn.focus({ preventScroll: true })
+  }
+
+  function closeStatsModal(): void {
+    statsModalEl.hidden = true
+    statsBtn.focus({ preventScroll: true })
+  }
+
   function updateHud(): void {
     const remaining = remainingMines(game)
     mineCounterEl.textContent = formatMineCounter(remaining)
@@ -364,11 +464,14 @@ export function startApp(): void {
   }
 
   function startNewGame(presetId: PresetId): void {
-    currentPresetId = presetId
-    const preset = getPreset(presetId)
+    // In daily mode the board is always the fixed daily preset with a deterministic
+    // seed, regardless of the requested preset.
+    const activeId: PresetId = dailyKey !== null ? 'medium' : presetId
+    currentPresetId = activeId
+    const preset = getPreset(activeId)
     game = createGame(
       { rows: preset.rows, cols: preset.cols, mines: preset.mines },
-      Date.now() >>> 0,
+      seedForNewGame(dailyKey),
     )
     resetInteraction()
     hideToast()
@@ -403,26 +506,37 @@ export function startApp(): void {
     timerElapsed = resultSeconds
     timerEl.textContent = formatTimer(timerElapsed)
 
-    const before = loadStats()
-    const prevBest = before.best[currentPresetId]
-    const stats = recordResult(
-      before,
-      currentPresetId,
-      status === 'won' ? 'won' : 'lost',
-      resultSeconds,
-    )
-    saveStats(stats)
-    const best = stats.best[currentPresetId]
-    bestTimeEl.textContent = formatBest(stats, currentPresetId)
+    // Daily challenges do not contribute to persistent stats, to avoid polluting
+    // normal presets with deterministic daily boards.
+    const recordStats = dailyKey === null
+    if (recordStats) {
+      const before = loadStats()
+      const prevBest = before.best[currentPresetId]
+      const stats = recordResult(
+        before,
+        currentPresetId,
+        status === 'won' ? 'won' : 'lost',
+        resultSeconds,
+      )
+      saveStats(stats)
+      refreshBestLabel()
+    }
+    const bestLabel = recordStats ? formatBest(loadStats(), currentPresetId) : '—'
     const isNewRecord =
+      recordStats &&
       status === 'won' &&
-      typeof best === 'number' &&
-      Number.isFinite(best) &&
-      (prevBest === undefined || best < prevBest)
+      typeof bestLabel === 'string' &&
+      bestLabel !== '—' &&
+      (() => {
+        const before = loadStats()
+        const prev = before.best[currentPresetId]
+        const best = loadStats().best[currentPresetId]
+        return typeof best === 'number' && Number.isFinite(best) && (prev === undefined || best < prev)
+      })()
 
     if (status === 'won') {
       overlayTitleEl.textContent = '🎉 通关！'
-      overlayDetailEl.textContent = `用时 ${timerElapsed} 秒 · 最佳 ${formatBest(stats, currentPresetId)}`
+      overlayDetailEl.textContent = `用时 ${timerElapsed} 秒 · 最佳 ${bestLabel}`
       restartBtn.textContent = '😎'
     } else {
       const safeTotal = Math.max(0, game.config.rows * game.config.cols - game.config.mines)
@@ -702,7 +816,11 @@ export function startApp(): void {
     btn.dataset.preset = preset.id
     btn.textContent = preset.name
     btn.title = `${preset.rows}×${preset.cols} · ${preset.mines} 雷`
-    btn.addEventListener('click', () => startNewGame(preset.id))
+    btn.addEventListener('click', () => {
+      // Choosing a difficulty explicitly leaves daily mode for a normal game.
+      dailyKey = null
+      startNewGame(preset.id)
+    })
     presetsEl.appendChild(btn)
     presetButtons.push(btn)
   }
@@ -724,6 +842,18 @@ export function startApp(): void {
     renderer.fit()
     updateZoomLabel()
     render()
+  })
+
+  statsBtn.addEventListener('click', () => {
+    if (statsModalEl.hidden) openStatsModal()
+    else closeStatsModal()
+  })
+  statsCloseBtn.addEventListener('click', closeStatsModal)
+  statsModalEl.addEventListener('click', (e) => {
+    // Close when the backdrop (but not the card itself) is clicked.
+    if (e.target === statsModalEl || (e.target as HTMLElement).classList?.contains('stats-backdrop')) {
+      closeStatsModal()
+    }
   })
 
   canvas.addEventListener('contextmenu', (e) => {
@@ -929,6 +1059,16 @@ export function startApp(): void {
     if (e.ctrlKey || e.metaKey || e.altKey) return
     const key = e.key
 
+    // While the stats modal is open, only Escape (to close) is handled; board
+    // shortcuts are suppressed so the modal never double-fires a game action.
+    if (!statsModalEl.hidden) {
+      if (key === 'Escape') {
+        e.preventDefault()
+        closeStatsModal()
+      }
+      return
+    }
+
     if (key === 'r' || key === 'R') {
       e.preventDefault()
       if (!e.repeat) startNewGame(currentPresetId)
@@ -959,7 +1099,11 @@ export function startApp(): void {
       const preset = PRESETS[Number(key) - 1]
       if (preset) {
         e.preventDefault()
-        if (!e.repeat) startNewGame(preset.id)
+        if (!e.repeat) {
+          // Choosing a difficulty explicitly leaves daily mode for a normal game.
+          dailyKey = null
+          startNewGame(preset.id)
+        }
       }
       return
     }
@@ -986,8 +1130,16 @@ export function startApp(): void {
   window.setInterval(tickTimer, 100)
 
   // Resume an in-progress game when one was saved; otherwise start a fresh game.
-  if (!restoreSession()) {
+  // Daily mode always starts a fresh deterministic board and never touches the saved
+  // session, so the two never conflict.
+  if (dailyKey === null && restoreSession()) {
+    // Restored a saved normal game; restoreSession already refreshed the UI.
+  } else {
     startNewGame(currentPresetId)
+  }
+
+  if (dailyKey !== null) {
+    showToast(`🎯 每日挑战 · ${dailyKey}`, 3200)
   }
 
   // Mirror the live game to storage when the tab is hidden or the page is about to
