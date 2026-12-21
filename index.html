@@ -1,78 +1,15 @@
-<!doctype html>
-<html lang="zh-CN">
+<!DOCTYPE html>
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Minesweeper · 扫雷：支持 100×100 巨型棋盘，拖拽平移与滚轮缩放" />
+    <meta name="description" content="Synergism - Modern Incremental Game" />
+    <meta name="theme-color" content="#000000" />
+    <title>Synergism</title>
     <link rel="icon" href="/favicon.svg" />
-    <title>Minesweeper · 扫雷</title>
   </head>
   <body>
-    <!-- DOM contract: ids/classes below are frozen in Phase 1. W3 owns wiring + style.css. -->
-    <div id="app">
-      <header id="toolbar">
-        <div class="brand">
-          <span class="brand-icon" aria-hidden="true">💣</span>
-          <span class="brand-name">MINESWEEPER</span>
-          <span class="brand-sub">扫雷</span>
-        </div>
-
-        <nav id="presets" aria-label="难度"></nav>
-
-        <div class="hud">
-          <div class="hud-box" title="剩余雷数 = 总雷数 − 已插旗数">
-            <span class="hud-label">MINES</span>
-            <span class="hud-value" id="mine-counter">0000</span>
-          </div>
-          <button id="restart-btn" type="button" title="重新开始 (R)" aria-label="重新开始">🙂</button>
-          <div class="hud-box" title="本局用时">
-            <span class="hud-label">TIME</span>
-            <span class="hud-value" id="timer">000</span>
-          </div>
-        </div>
-
-        <div class="actions">
-          <button id="stats-btn" type="button" title="统计" aria-label="统计">📊</button>
-          <span id="daily-indicator" class="daily-indicator" hidden></span>
-          <button id="zoom-out" type="button" title="缩小 (-)" aria-label="缩小">−</button>
-          <span id="zoom-label" title="当前缩放">100%</span>
-          <button id="zoom-in" type="button" title="放大 (+)" aria-label="放大">+</button>
-          <button id="fit-btn" type="button" title="适应窗口 (F)" aria-label="适应窗口">适应</button>
-        </div>
-      </header>
-
-      <main id="board-wrap">
-        <canvas id="board" role="application" aria-label="扫雷棋盘">扫雷棋盘（需要启用 Canvas 与 JavaScript）</canvas>
-        <div id="overlay" hidden>
-          <div class="overlay-card">
-            <div id="overlay-title" class="overlay-title"></div>
-            <div id="overlay-detail" class="overlay-detail"></div>
-            <div class="overlay-actions">
-              <button id="overlay-restart" type="button">再来一局</button>
-            </div>
-          </div>
-        </div>
-        <div id="toast" role="status" aria-live="polite" hidden></div>
-      </main>
-
-      <!-- Stats modal: global overlay triggered from the toolbar. -->
-      <div id="stats-modal" hidden>
-        <div class="stats-backdrop"></div>
-        <div class="stats-card" role="dialog" aria-modal="true" aria-labelledby="stats-title">
-          <div class="stats-header">
-            <span id="stats-title" class="stats-title">📊 统计</span>
-            <button id="stats-close" type="button" aria-label="关闭">×</button>
-          </div>
-          <div class="stats-body" id="stats-body"></div>
-        </div>
-      </div>
-
-      <footer id="hint">
-        <span>左键翻开</span><span>右键插旗</span><span>中键 / 左右键同按 和弦</span><span>拖拽平移</span><span>滚轮缩放</span>
-        <span class="hint-best">最佳：<span id="best-time">—</span></span>
-        <span class="hint-keys">R 重开 · F 适应 · +/− 缩放 · 1-4 难度</span>
-      </footer>
-    </div>
-    <script type="module" src="/src/main.ts"></script>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

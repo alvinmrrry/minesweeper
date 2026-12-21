@@ -1,0 +1,392 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #0a0a0a;
+  --bg2: #151515;
+  --panel: rgba(80, 80, 80, 0.15);
+  --panel2: rgba(255, 255, 255, 0.05);
+  --border: rgba(255, 255, 255, 0.1);
+  --text: #ffffff;
+  --muted: #a0a0a0;
+  --gold: #ffd700;
+  --accent: #c0c0c0;
+  --danger: #ff4444;
+  --success: #4ade80;
+}
+
+:root[data-theme='light'] {
+  --bg: #f5f5f5;
+  --bg2: #ffffff;
+  --panel: rgba(0, 0, 0, 0.1);
+  --panel2: rgba(0, 0, 0, 0.05);
+  --border: rgba(0, 0, 0, 0.15);
+  --text: #222222;
+  --muted: #666666;
+  --gold: #ffc107;
+  --accent: #6c757d;
+  --danger: #dc3545;
+  --success: #28a745;
+}
+
+html,
+body,
+#root {
+  min-height: 100vh;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  background: linear-gradient(to bottom, var(--bg), var(--bg2));
+  color: var(--text);
+}
+
+/* App Shell */
+.app-shell {
+  @apply min-h-screen flex flex-col;
+}
+
+.app-header {
+  @apply px-4 py-3 flex items-center gap-3;
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+
+.app-main {
+  @apply flex-1 px-4 py-4;
+  max-width: 1280px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.app-footer {
+  @apply px-4 py-3 text-center text-sm;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  background: var(--panel2);
+}
+
+/* Panel */
+.panel {
+  @apply bg-[var(--panel)] rounded-lg p-4;
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+}
+
+.panel-head {
+  @apply flex items-center justify-between mb-3 gap-3;
+}
+
+.panel-title {
+  @apply text-lg font-bold;
+}
+
+.panel-subtitle {
+  @apply text-sm text-[var(--muted)];
+}
+
+.panel-right {
+  @apply flex items-center gap-2;
+}
+
+/* Card */
+.card {
+  @apply bg-[var(--panel2)] rounded-lg border border-[var(--border)] p-4;
+}
+
+/* Buttons */
+.btn {
+  @apply inline-flex items-center justify-center px-4 py-2 rounded-lg font-medium transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed;
+}
+
+.btn-primary {
+  @apply bg-gradient-to-r from-[#ff4444] to-[#c0c0c0] hover:from-[#ff6666] hover:to-[#e0e0e0] text-white;
+}
+
+.btn-secondary {
+  @apply bg-[var(--panel)] hover:bg-[var(--panel2)] text-[var(--text)];
+}
+
+.btn-gold {
+  @apply bg-[var(--gold)] hover:bg-[#f7e000] text-[#1a1a1a];
+}
+
+.btn-danger {
+  @apply bg-[var(--danger)] hover:bg-[#ff3333] text-white;
+}
+
+.btn-ghost {
+  @apply bg-transparent hover:bg-[var(--panel2)] text-[var(--muted)];
+}
+
+.btn-sm {
+  @apply px-3 py-1 text-xs;
+}
+
+/* Chip */
+.chip {
+  @apply inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs;
+  border: 1px solid var(--border);
+  background: var(--panel2);
+}
+
+.chip-value {
+  @apply mono font-medium;
+}
+
+/* Text Utilities */
+.muted {
+  color: var(--muted);
+}
+
+.gold-text {
+  color: var(--gold);
+}
+
+/* Typography & Mono */
+.mono {
+  font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', 'Liberation Mono', monospace;
+}
+
+/* Tab Navigation */
+.tab-nav {
+  @apply flex overflow-x-auto gap-1 px-4 py-2;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: thin;
+}
+
+.tab-btn {
+  @apply px-3 py-1.5 rounded-md text-sm font-medium transition-all duration-200 flex items-center gap-2 border border-transparent;
+  color: var(--muted);
+}
+
+.tab-btn:hover {
+  @apply bg-[var(--panel2)];
+}
+
+.tab-btn-active {
+  @apply bg-[var(--panel)] border-[var(--border)] text-[var(--text)];
+}
+
+/* Progress */
+.progress-track {
+  @apply h-2 rounded-full bg-[var(--panel2)];
+  overflow: hidden;
+}
+
+.progress-fill {
+  @apply h-full rounded-full;
+  transition: width 0.3s ease;
+}
+
+/* Lock Hint */
+.lock-hint {
+  @apply inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs;
+  border: 1px solid var(--border);
+  background: var(--panel2);
+  color: var(--muted);
+}
+
+/* Stat Line */
+.stat-line {
+  @apply flex items-baseline gap-1.5;
+}
+
+.stat-line > span:first-child {
+  color: var(--muted);
+}
+
+.stat-line > span:last-child {
+  @apply mono;
+}
+
+/* Card Grids */
+.grid-cards {
+  @apply grid;
+}
+
+@media (min-width: 480px) {
+  .grid-cards {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  }
+}
+
+/* Two Column Layout */
+.two-col {
+  @apply grid grid-cols-1 md:grid-cols-2 gap-4;
+}
+
+/* Wrap Layout */
+.row-wrap {
+  @apply flex flex-wrap gap-2;
+}
+
+/* Form Elements */
+.input {
+  @apply w-full px-3 py-2 rounded-md bg-[var(--panel2)] border border-[var(--border)] text-[var(--text)];
+}
+
+.select {
+  @apply w-full px-3 py-2 rounded-md bg-[var(--panel2)] border border-[var(--border)] text-[var(--text)];
+}
+
+.textarea {
+  @apply w-full px-3 py-2 rounded-md bg-[var(--panel2)] border border-[var(--border)] text-[var(--text)] min-h-[80px] resize-y;
+}
+
+/* Badge */
+.badge {
+  @apply inline-flex items-center px-2 py-0.5 rounded text-xs font-medium;
+}
+
+.badge-success {
+  background: rgba(74, 222, 128, 0.16);
+  color: var(--success);
+}
+
+.badge-danger {
+  background: rgba(248, 113, 113, 0.16);
+  color: var(--danger);
+}
+
+.badge-muted {
+  @apply bg-[var(--panel2)] text-[var(--muted)];
+}
+
+/* Divider */
+.divider {
+  @apply h-[1px] bg-[var(--border)] my-3;
+}
+
+/* Active Ring */
+.active-ring {
+  @apply absolute inset-0 rounded-full animate-ping opacity-20;
+}
+
+/* Responsive */
+@media (max-width: 640px) {
+  .app-header {
+    @apply px-3 py-2;
+  }
+  .app-main {
+    @apply px-3 py-3;
+  }
+  .grid-cards {
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .grid-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Animations */
+@keyframes text-glow {
+  0%, 100% {
+    text-shadow: 0 0 5px currentColor;
+  }
+  50% {
+    text-shadow: 0 0 20px currentColor;
+  }
+}
+
+.animate-text-glow {
+  animation: text-glow 2s ease-in-out infinite;
+}
+
+@keyframes spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin-slow {
+  animation: spin-slow 3s linear infinite;
+}
+
+@keyframes pulse-glow {
+  0%, 100% {
+    box-shadow: 0 0 0 rgba(255, 215, 0, 0);
+  }
+  50% {
+    box-shadow: 0 0 10px rgba(255, 215, 0, 0.5);
+  }
+}
+
+.animate-pulse-glow {
+  animation: pulse-glow 2s ease-in-out infinite;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--panel);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+}
+
+/* Hide scrollbar but keep functionality */
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+/* Custom Select Styling */
+.select {
+  appearance: none;
+}
+
+/* Custom Checkbox Styling */
+.checkbox-input:checked + .checkbox-label::before {
+  content: '';
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: var(--success);
+  border-radius: 50%;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+/* Toast Styling Overrides */
+.toast-root {
+  --toast-color-bg: var(--panel);
+  --toast-color-text: var(--text);
+  --toast-color-border: var(--border);
+  z-index: 9999;
+}
+
+/* Disable animations/transitions when the Animations setting is off */
+:root[data-animations='off'] *,
+:root[data-animations='off'] *::before,
+:root[data-animations='off'] *::after {
+  animation: none !important;
+  transition: none !important;
+}

@@ -1,14 +1,21 @@
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
 
-// GitHub Pages project sites are served from /<repo>/. Locally and on other hosts use root.
-const base = process.env.GITHUB_ACTIONS ? '/minesweeper/' : '/'
-
-export default defineConfig({
-  base,
-  server: { host: '127.0.0.1', port: 5174 },
-  build: { target: 'es2022' },
-  test: {
-    include: ['tests/**/*.test.ts'],
-    environment: 'node',
+export default defineConfig(({ command }) => ({
+  base: command === 'build' ? '/minesweeper/' : '/',
+  plugins: [react()],
+  server: {
+    port: 3000,
+    hmr: {
+      port: 3001,
+    },
   },
-})
+  build: {
+    target: 'es2022',
+    minify: 'terser',
+    sourcemap: true,
+  },
+  optimizeDeps: {
+    include: ['zustand', 'i18next', 'decimal.js', 'react-hot-toast'],
+  },
+}))
