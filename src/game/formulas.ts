@@ -10,22 +10,27 @@ import {
   BUILDING_BY_ID,
   CHALLENGE_BY_ID,
   COIN_BUILDINGS,
+  CORRUPTIONS,
   CUBE_BLESSINGS,
   CUBE_UPGRADES,
   HEPTERACT_UPGRADES,
   MAX_CHALLENGE_COMPLETIONS_BASE,
   MULTIPLIER_DEF,
+  OCTERACT_UPGRADES,
+  PLATONIC_UPGRADES,
   QUARK_UPGRADES,
+  RESEARCHES,
   RUNE_BY_ID,
   RUNE_LEVEL_COST_BASE,
   RUNE_LEVEL_COST_GROWTH,
+  SHOP_UPGRADES,
   SINGULARITY_CHALLENGE_BY_ID,
   SINGULARITY_UPGRADES,
   TALISMAN_BY_ID,
   TALISMANS,
   UPGRADES,
 } from './data'
-import type { ChallengeRestriction } from './data'
+import type { ChallengeRestriction, TierBuildingDef } from './data'
 import type { AntProducerId, CoinBuildingId, GameState, TalismanId } from './types'
 
 const D = (value: Decimal.Value) => new Decimal(value)
@@ -308,21 +313,41 @@ export const getEffects = (state: GameState): EffectTotals => {
     if (ia > 0) {
       effects.allMult = effects.allMult.mul(safePow(1.1, ia))
     }
+    const antq = state.runes.antiquities?.level ?? 0
+    if (antq > 0) {
+      effects.offeringMult = effects.offeringMult.mul(D(1).add(D(0.15).mul(antq)))
+      effects.obtainiumMult = effects.obtainiumMult.mul(D(1).add(D(0.15).mul(antq)))
+      effects.cubeMult = effects.cubeMult.mul(D(1).add(D(0.1).mul(antq)))
+    }
+    // Rune Blessings & Spirits
+    let totalBlessings = 0
+    let totalSpirits = 0
+    for (const v of Object.values(state.runeBlessings ?? {})) totalBlessings += v
+    for (const v of Object.values(state.runeSpirits ?? {})) totalSpirits += v
+    if (totalBlessings > 0) {
+      effects.allMult = effects.allMult.mul(D(1).add(D(0.05).mul(totalBlessings)))
+    }
+    if (totalSpirits > 0) {
+      effects.allMult = effects.allMult.mul(D(1).add(D(0.08).mul(totalSpirits)))
+    }
   }
 
-  // Talismans
+  // Talismans (scaled by Rarity)
   for (const def of TALISMANS) {
-    const level = state.talismans[def.id]
+    const level = state.talismans[def.id] ?? 0
     if (level <= 0) continue
+    const rarity = state.talismanRarity?.[def.id] ?? 1
+    const rarityMult = 1 + (rarity - 1) * 0.25
+    const effLevel = level * rarityMult
     switch (def.id) {
       case 'chronos':
-        effects.allMult = effects.allMult.mul(D(1).add(D(0.1).mul(level)))
+        effects.allMult = effects.allMult.mul(D(1).add(D(0.1).mul(effLevel)))
         break
       case 'midas':
-        effects.coinMult = effects.coinMult.mul(D(1).add(D(0.15).mul(level)))
+        effects.coinMult = effects.coinMult.mul(D(1).add(D(0.15).mul(effLevel)))
         break
       case 'metaphysics': {
-        const factor = D(1).add(D(0.1).mul(level))
+        const factor = D(1).add(D(0.1).mul(effLevel))
         effects.diamondMult = effects.diamondMult.mul(factor)
         effects.mythosMult = effects.mythosMult.mul(factor)
         effects.particleMult = effects.particleMult.mul(factor)
@@ -330,9 +355,107 @@ export const getEffects = (state: GameState): EffectTotals => {
         break
       }
       case 'polymath':
-        effects.runeXpMult = effects.runeXpMult.mul(D(1).add(D(0.25).mul(level)))
-        effects.allMult = effects.allMult.mul(D(1).add(D(0.05).mul(level)))
+        effects.runeXpMult = effects.runeXpMult.mul(D(1).add(D(0.25).mul(effLevel)))
+        effects.allMult = effects.allMult.mul(D(1).add(D(0.05).mul(effLevel)))
         break
+      case 'mortuus':
+        effects.antMult = effects.antMult.mul(D(1).add(D(0.25).mul(effLevel)))
+        effects.cubeMult = effects.cubeMult.mul(D(1).add(D(0.08).mul(effLevel)))
+        break
+      case 'plastic':
+        effects.allMult = effects.allMult.mul(D(1).add(D(0.12).mul(effLevel)))
+        effects.obtainiumMult = effects.obtainiumMult.mul(D(1).add(D(0.1).mul(effLevel)))
+        break
+      case 'exemption':
+        effects.quarkMult = effects.quarkMult.mul(D(1).add(D(0.08).mul(effLevel)))
+        break
+    }
+  }
+
+  // Researches
+  for (const def of RESEARCHES) {
+    const level = state.researches?.[def.id] ?? 0
+    if (level <= 0 || def.effectKind === 'autoUnlock') continue
+    const factor = def.effectKind === 'allMult' ? safePow(def.valuePerLevel, level) : D(1).add(D(def.valuePerLevel).mul(level))
+    addFactor(effects, def.effectKind, factor)
+  }
+
+  // Shop upgrades
+  for (const def of SHOP_UPGRADES) {
+    const level = state.shopUpgrades?.[def.id] ?? 0
+    if (level <= 0) continue
+    addFactor(effects, def.effectKind, D(1).add(D(def.valuePerLevel).mul(level)))
+  }
+
+  // Active Potions
+  if ((state.potions?.offeringSeconds ?? 0) > 0) {
+    effects.offeringMult = effects.offeringMult.mul(2)
+  }
+  if ((state.potions?.obtainiumSeconds ?? 0) > 0) {
+    effects.obtainiumMult = effects.obtainiumMult.mul(2)
+  }
+
+  // Platonic upgrades
+  for (const def of PLATONIC_UPGRADES) {
+    const level = state.platonicUpgrades?.[def.id] ?? 0
+    if (level <= 0) continue
+    const factor = def.effectKind === 'allMult' ? safePow(def.valuePerLevel, level) : D(1).add(D(def.valuePerLevel).mul(level))
+    addFactor(effects, def.effectKind, factor)
+  }
+
+  // Octeract upgrades
+  for (const def of OCTERACT_UPGRADES) {
+    const level = state.octeractUpgrades?.[def.id] ?? 0
+    if (level <= 0) continue
+    const factor = def.effectKind === 'allMult' ? safePow(def.valuePerLevel, level) : D(1).add(D(def.valuePerLevel).mul(level))
+    addFactor(effects, def.effectKind, factor)
+  }
+
+  // Multi-tier building generated resources passive boosts
+  if (state.resources.crystals?.gt(0)) {
+    effects.coinMult = effects.coinMult.mul(D(1).add(Decimal.log10(state.resources.crystals.add(1)).mul(0.5)))
+  }
+  if (state.resources.mythosShards?.gt(0)) {
+    effects.allMult = effects.allMult.mul(D(1).add(Decimal.log10(state.resources.mythosShards.add(1)).mul(0.75)))
+  }
+  if (state.resources.atoms?.gt(0)) {
+    effects.allMult = effects.allMult.mul(D(1).add(Decimal.log10(state.resources.atoms.add(1))))
+    effects.obtainiumMult = effects.obtainiumMult.mul(D(1).add(Decimal.log10(state.resources.atoms.add(1)).mul(0.1)))
+  }
+  if (state.resources.constant?.gt(0)) {
+    effects.cubeMult = effects.cubeMult.mul(D(1).add(Decimal.log10(state.resources.constant.add(1)).mul(0.25)))
+  }
+  if (state.resources.antCrumbs?.gt(0)) {
+    effects.allMult = effects.allMult.mul(D(1).add(Decimal.log10(state.resources.antCrumbs.add(1)).mul(0.2)))
+  }
+
+  // Corruptions debuffs (mitigated by Exemption talisman)
+  const exemptionReduction = Math.min(0.75, (state.talismans.exemption ?? 0) * 0.03)
+  const corrScale = 1 - exemptionReduction
+  const corr = state.corruptions
+  if (corr) {
+    if (corr.dilation > 0) {
+      effects.allMult = effects.allMult.div(safePow(2, corr.dilation * corrScale))
+    }
+    if (corr.recession > 0) {
+      effects.coinMult = effects.coinMult.div(safePow(3, corr.recession * corrScale))
+    }
+    if (corr.hyperchallenge > 0) {
+      effects.costMult = effects.costMult.mul(D(1).add(D(0.2 * corrScale).mul(corr.hyperchallenge)))
+    }
+    if (corr.illiteracy > 0) {
+      effects.obtainiumMult = effects.obtainiumMult.mul(Math.max(0.1, 1 - 0.06 * corr.illiteracy * corrScale))
+    }
+    if (corr.deflation > 0) {
+      const f = Math.max(0.1, 1 - 0.06 * corr.deflation * corrScale)
+      effects.diamondMult = effects.diamondMult.mul(f)
+      effects.mythosMult = effects.mythosMult.mul(f)
+    }
+    if (corr.extinction > 0) {
+      effects.antMult = effects.antMult.div(safePow(1.5, corr.extinction * corrScale))
+    }
+    if (corr.drought > 0) {
+      effects.offeringMult = effects.offeringMult.mul(Math.max(0.1, 1 - 0.06 * corr.drought * corrScale))
     }
   }
 
@@ -875,4 +998,58 @@ export const resolvePurchaseCount = (
 ): number => {
   if (buyAmount === 'max') return Math.max(0, maxAffordable)
   return Math.min(buyAmount, Math.max(0, maxAffordable))
+}
+
+// ---------------------------------------------------------------------------
+// Multi-tier building costs
+// ---------------------------------------------------------------------------
+export const getTierBuildingCost = (def: TierBuildingDef, owned: number): Decimal => {
+  return D(def.baseCost).mul(D(def.growth).pow(owned)).floor()
+}
+
+// ---------------------------------------------------------------------------
+// Research, Shop, Platonic, Octeract costs
+// ---------------------------------------------------------------------------
+export const getResearchCost = (baseCost: number, costGrowth: number, level: number): Decimal => {
+  return D(baseCost).mul(D(costGrowth).pow(level)).floor()
+}
+
+export const getScaledCost = (baseCost: number, costGrowth: number, level: number): Decimal => {
+  return D(baseCost).mul(D(costGrowth).pow(level)).floor()
+}
+
+// ---------------------------------------------------------------------------
+// Corruption score multiplier
+// ---------------------------------------------------------------------------
+export const getCorruptionScoreMultiplier = (state: GameState): Decimal => {
+  let mult = D(1)
+  for (const def of CORRUPTIONS) {
+    const level = state.corruptions?.[def.id] ?? 0
+    if (level > 0) {
+      mult = mult.mul(D(1).add(D(def.scoreMultPerLevel).mul(level)))
+    }
+  }
+  return mult
+}
+
+export const getNextCorruptionScoreMultiplier = (state: GameState): Decimal => {
+  let mult = D(1)
+  for (const def of CORRUPTIONS) {
+    const level = state.nextCorruptions?.[def.id] ?? 0
+    if (level > 0) {
+      mult = mult.mul(D(1).add(D(def.scoreMultPerLevel).mul(level)))
+    }
+  }
+  return mult
+}
+
+// ---------------------------------------------------------------------------
+// Ant ELO
+// ---------------------------------------------------------------------------
+export const getAntElo = (state: GameState): number => {
+  let totalUpgrades = 0
+  for (const v of Object.values(state.antUpgrades ?? {})) totalUpgrades += v
+  const crumbLog = state.resources.antCrumbs?.gt(1) ? Decimal.log10(state.resources.antCrumbs).toNumber() : 0
+  const antLog = state.resources.ants.gt(1) ? Decimal.log10(state.resources.ants).toNumber() : 0
+  return Math.floor(totalUpgrades * 10 + crumbLog * 5 + antLog * 3 + state.antSacrificeCount * 2)
 }

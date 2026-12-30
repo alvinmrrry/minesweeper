@@ -1,7 +1,18 @@
-import type { AntProducerId, CoinBuildingId, RuneId, TalismanId, UpgradeCurrency } from './types'
+import type {
+  AntProducerId,
+  CoinBuildingId,
+  CorruptionId,
+  DiamondBuildingId,
+  MythosBuildingId,
+  ParticleBuildingId,
+  RuneId,
+  TalismanId,
+  TesseractBuildingId,
+  UpgradeCurrency,
+} from './types'
 
-export const GAME_VERSION = '2.0.0'
-export const SAVE_VERSION = 2
+export const GAME_VERSION = '2.5.0'
+export const SAVE_VERSION = 3
 
 // ---------------------------------------------------------------------------
 // Coin buildings (official Synergism names / base values)
@@ -397,6 +408,7 @@ export const RUNES: readonly RuneDef[] = [
   { id: 'thrift', name: 'Thrift Rune', icon: '🪙', description: 'All costs reduced by 2% per level (minimum 10%).', color: '#facc15' },
   { id: 'superiorIntellect', name: 'Superior Intellect Rune', icon: '🧠', description: 'All production +5% and Quark gain +10% per level.', color: '#38bdf8' },
   { id: 'infiniteAscent', name: 'Infinite Ascent Rune', icon: '🪜', description: 'All production x1.10 per level.', color: '#4ade80' },
+  { id: 'antiquities', name: 'Antiquities Rune', icon: '🏺', description: 'Offering & Obtainium gain +15% and Cube gain +10% per level.', color: '#f43f5e' },
 ]
 
 export const RUNE_BY_ID: Record<RuneId, RuneDef> = Object.fromEntries(
@@ -461,7 +473,46 @@ export const TALISMANS: readonly TalismanDef[] = [
     baseObtainiumCost: 5,
     obtainiumCostGrowth: 2,
   },
+  {
+    id: 'mortuus',
+    name: 'Mortuus Est Talisman',
+    icon: '💀',
+    description: 'Ant production +25% per level and Cube gain +8% per level.',
+    baseOfferingCost: 500,
+    offeringCostGrowth: 4,
+    baseObtainiumCost: 25,
+    obtainiumCostGrowth: 2,
+  },
+  {
+    id: 'plastic',
+    name: 'Plastic Talisman',
+    icon: '🧴',
+    description: 'All production +12% per level and Obtainium gain +10% per level.',
+    baseOfferingCost: 2_500,
+    offeringCostGrowth: 4,
+    baseObtainiumCost: 100,
+    obtainiumCostGrowth: 2,
+  },
+  {
+    id: 'exemption',
+    name: 'Talisman of Exemption',
+    icon: '🛡️',
+    description: 'Reduces Corruption penalties by 3% per level and boosts Quarks +8% per level.',
+    baseOfferingCost: 10_000,
+    offeringCostGrowth: 4,
+    baseObtainiumCost: 500,
+    obtainiumCostGrowth: 2,
+  },
 ]
+
+export const TALISMAN_RARITY_NAMES = [
+  'Common',
+  'Uncommon',
+  'Rare',
+  'Epic',
+  'Legendary',
+  'Mythical',
+] as const
 
 export const TALISMAN_BY_ID: Record<TalismanId, TalismanDef> = Object.fromEntries(
   TALISMANS.map((t) => [t.id, t]),
@@ -694,10 +745,14 @@ export interface AntProducerDef {
 }
 
 export const ANT_PRODUCERS: readonly AntProducerDef[] = [
-  { id: 'workers', name: 'Worker Ants - Tier I', icon: '🐜', description: 'Produces Ants over time.', baseCost: 1, costIncrease: 3, baseProduction: 0.01 },
-  { id: 'breeders', name: 'Breeder Ants - Tier II', icon: '🐜🐜', description: 'Generates Worker Ants over time.', baseCost: 10, costIncrease: 10, baseProduction: 1.5e-4, generates: 'workers' },
-  { id: 'metaBreeders', name: 'Meta-Breeder Ants - Tier III', icon: '🐜🐜🐜', description: 'Generates Breeder Ants over time.', baseCost: 1e5, costIncrease: 100, baseProduction: 5e-6, generates: 'breeders' },
-  { id: 'megaBreeders', name: 'Mega-Breeder Ants - Tier IV', icon: '🐜🐜🐜🐜', description: 'Generates Meta-Breeder Ants over time.', baseCost: 1e12, costIncrease: 1e4, baseProduction: 3e-5, generates: 'metaBreeders' },
+  { id: 'workers', name: 'Worker Ants - Tier I', icon: '🐜', description: 'Produces Ants & Ant Crumbs over time.', baseCost: 1, costIncrease: 3, baseProduction: 0.01 },
+  { id: 'breeders', name: 'Breeder Ants - Tier II', icon: '🐜', description: 'Generates Worker Ants over time.', baseCost: 10, costIncrease: 10, baseProduction: 1.5e-4, generates: 'workers' },
+  { id: 'metaBreeders', name: 'Meta-Breeder Ants - Tier III', icon: '🐜', description: 'Generates Breeder Ants over time.', baseCost: 1e5, costIncrease: 100, baseProduction: 5e-6, generates: 'breeders' },
+  { id: 'megaBreeders', name: 'Mega-Breeder Ants - Tier IV', icon: '🐜', description: 'Generates Meta-Breeder Ants over time.', baseCost: 1e12, costIncrease: 1e4, baseProduction: 3e-5, generates: 'metaBreeders' },
+  { id: 'queens', name: 'Queen Ants - Tier V', icon: '👑', description: 'Generates Mega-Breeder Ants over time.', baseCost: 1e24, costIncrease: 1e6, baseProduction: 1e-4, generates: 'megaBreeders' },
+  { id: 'lordRoyals', name: 'Lord Royal Ants - Tier VI', icon: '⚜️', description: 'Generates Queen Ants over time.', baseCost: 1e42, costIncrease: 1e8, baseProduction: 5e-4, generates: 'queens' },
+  { id: 'almighties', name: 'Almighty Ants - Tier VII', icon: '🌟', description: 'Generates Lord Royal Ants over time.', baseCost: 1e68, costIncrease: 1e10, baseProduction: 2e-3, generates: 'lordRoyals' },
+  { id: 'disciples', name: 'Disciples of Ant God - Tier VIII', icon: '👁️', description: 'Generates Almighty Ants over time.', baseCost: 1e100, costIncrease: 1e12, baseProduction: 1e-2, generates: 'almighties' },
 ]
 
 export const ANT_PRODUCER_BY_ID: Record<AntProducerId, AntProducerDef> = Object.fromEntries(
@@ -733,13 +788,199 @@ export const ANT_UPGRADE_BY_ID: Record<string, AntUpgradeDef> = Object.fromEntri
 export const ANT_SACRIFICE_MIN = 100
 
 // ---------------------------------------------------------------------------
+// Multi-Tier Buildings (Diamond, Mythos, Particle, Tesseract)
+// ---------------------------------------------------------------------------
+export interface TierBuildingDef<T extends string = string> {
+  id: T
+  name: string
+  icon: string
+  description: string
+  baseCost: number
+  growth: number
+  baseProduction: number
+}
+
+export const DIAMOND_BUILDINGS: readonly TierBuildingDef<DiamondBuildingId>[] = [
+  { id: 'refineries', name: 'Refineries', icon: '💎', description: 'Produces Crystals every second. Crystals boost Coin production.', baseCost: 1, growth: 1.5, baseProduction: 1 },
+  { id: 'coalPlants', name: 'Coal Plants', icon: '🏭', description: 'Generates Refineries over time.', baseCost: 10, growth: 2, baseProduction: 1.5 },
+  { id: 'coalRigs', name: 'Coal Rigs', icon: '🏗️', description: 'Generates Coal Plants over time.', baseCost: 100, growth: 2.5, baseProduction: 5 },
+  { id: 'pickaxes', name: 'Pickaxes', icon: '⛏️', description: 'Generates Coal Rigs over time.', baseCost: 1_000, growth: 3, baseProduction: 20 },
+  { id: 'pandorasBoxes', name: "Pandora's Boxes", icon: '📦', description: 'Generates Pickaxes over time.', baseCost: 10_000, growth: 3.5, baseProduction: 100 },
+]
+
+export const MYTHOS_BUILDINGS: readonly TierBuildingDef<MythosBuildingId>[] = [
+  { id: 'augments', name: 'Augments', icon: '🔮', description: 'Produces Mythos Shards every second. Shards boost all production.', baseCost: 1, growth: 1.5, baseProduction: 1 },
+  { id: 'enchantments', name: 'Enchantments', icon: '✨', description: 'Generates Augments over time.', baseCost: 10, growth: 2, baseProduction: 1.5 },
+  { id: 'wizards', name: 'Wizards', icon: '🧙', description: 'Generates Enchantments over time.', baseCost: 100, growth: 2.5, baseProduction: 5 },
+  { id: 'oracles', name: 'Oracles', icon: '👁️', description: 'Generates Wizards over time.', baseCost: 1_000, growth: 3, baseProduction: 20 },
+  { id: 'grandmasters', name: 'Grandmasters', icon: '👑', description: 'Generates Oracles over time.', baseCost: 10_000, growth: 3.5, baseProduction: 100 },
+]
+
+export const PARTICLE_BUILDINGS: readonly TierBuildingDef<ParticleBuildingId>[] = [
+  { id: 'protons', name: 'Protons', icon: '⚛️', description: 'Produces Atoms every second. Atoms boost all production & Obtainium.', baseCost: 1, growth: 1.5, baseProduction: 1 },
+  { id: 'elements', name: 'Elements', icon: '🧪', description: 'Generates Protons over time.', baseCost: 10, growth: 2, baseProduction: 1.5 },
+  { id: 'pulsars', name: 'Pulsars', icon: '💫', description: 'Generates Elements over time.', baseCost: 100, growth: 2.5, baseProduction: 5 },
+  { id: 'quasars', name: 'Quasars', icon: '🌌', description: 'Generates Pulsars over time.', baseCost: 1_000, growth: 3, baseProduction: 20 },
+  { id: 'galacticNuclei', name: 'Galactic Nuclei', icon: '🌀', description: 'Generates Quasars over time.', baseCost: 10_000, growth: 3.5, baseProduction: 100 },
+]
+
+export const TESSERACT_BUILDINGS: readonly TierBuildingDef<TesseractBuildingId>[] = [
+  { id: 'dot', name: 'Dot', icon: '•', description: 'Produces Constant every second. Constant boosts Ascension & Cube gains.', baseCost: 1, growth: 1.5, baseProduction: 1 },
+  { id: 'vector', name: 'Vector', icon: '➡️', description: 'Generates Dots over time.', baseCost: 10, growth: 2, baseProduction: 1.5 },
+  { id: 'threeSpace', name: 'Three-Space', icon: '🧊', description: 'Generates Vectors over time.', baseCost: 100, growth: 2.5, baseProduction: 5 },
+  { id: 'bentTime', name: 'Bent Time', icon: '⏳', description: 'Generates Three-Space over time.', baseCost: 1_000, growth: 3, baseProduction: 20 },
+  { id: 'hilbertSpace', name: 'Hilbert Space', icon: '♾️', description: 'Generates Bent Time over time.', baseCost: 10_000, growth: 3.5, baseProduction: 100 },
+]
+
+// ---------------------------------------------------------------------------
+// Research Tree (Obtainium-funded)
+// ---------------------------------------------------------------------------
+export interface ResearchDef {
+  id: string
+  name: string
+  icon: string
+  category: 'production' | 'runes' | 'ants' | 'cubes' | 'automation'
+  description: string
+  baseCost: number
+  costGrowth: number
+  maxLevel: number
+  effectKind:
+    | 'allMult'
+    | 'obtainiumMult'
+    | 'offeringMult'
+    | 'runeXpMult'
+    | 'antMult'
+    | 'cubeMult'
+    | 'quarkMult'
+    | 'autoUnlock'
+  valuePerLevel: number
+}
+
+export const RESEARCHES: readonly ResearchDef[] = [
+  { id: 'resProd1', name: 'Coinage Mastery', icon: '🪙', category: 'production', description: 'All production x1.5 per level.', baseCost: 5, costGrowth: 2.5, maxLevel: 20, effectKind: 'allMult', valuePerLevel: 1.5 },
+  { id: 'resProd2', name: 'Crystal Lattice', icon: '💎', category: 'production', description: 'All production x2 per level.', baseCost: 50, costGrowth: 3, maxLevel: 15, effectKind: 'allMult', valuePerLevel: 2 },
+  { id: 'resObt1', name: 'Obtainium Extraction', icon: '💫', category: 'production', description: 'Obtainium gain +25% per level.', baseCost: 10, costGrowth: 2.2, maxLevel: 25, effectKind: 'obtainiumMult', valuePerLevel: 0.25 },
+  { id: 'resOff1', name: 'Offering Rituals', icon: '🎁', category: 'production', description: 'Offering gain +25% per level.', baseCost: 10, costGrowth: 2.2, maxLevel: 25, effectKind: 'offeringMult', valuePerLevel: 0.25 },
+  { id: 'resRune1', name: 'Rune Inscription', icon: '⚔️', category: 'runes', description: 'Rune XP gain +30% per level.', baseCost: 20, costGrowth: 2.5, maxLevel: 20, effectKind: 'runeXpMult', valuePerLevel: 0.3 },
+  { id: 'resRune2', name: 'Spirit Channeling', icon: '👻', category: 'runes', description: 'Rune XP & Blessing power +20% per level.', baseCost: 100, costGrowth: 3, maxLevel: 15, effectKind: 'runeXpMult', valuePerLevel: 0.2 },
+  { id: 'resAnt1', name: 'Entomology', icon: '🐜', category: 'ants', description: 'Ant production +50% per level.', baseCost: 25, costGrowth: 2.5, maxLevel: 20, effectKind: 'antMult', valuePerLevel: 0.5 },
+  { id: 'resAnt2', name: 'Ant Colony Synergy', icon: '👑', category: 'ants', description: 'All production x1.4 per level.', baseCost: 200, costGrowth: 3, maxLevel: 15, effectKind: 'allMult', valuePerLevel: 1.4 },
+  { id: 'resCube1', name: 'Cube Geometry', icon: '🧊', category: 'cubes', description: 'Wow! Cube gain +25% per level.', baseCost: 40, costGrowth: 2.5, maxLevel: 20, effectKind: 'cubeMult', valuePerLevel: 0.25 },
+  { id: 'resCube2', name: 'Quark Resonance', icon: '⚛️', category: 'cubes', description: 'Quark gain +15% per level.', baseCost: 150, costGrowth: 3, maxLevel: 15, effectKind: 'quarkMult', valuePerLevel: 0.15 },
+  { id: 'resAutoCoin', name: 'Auto-Buy Coin Buildings', icon: '🤖', category: 'automation', description: 'Unlocks automatic buying of Coin Buildings.', baseCost: 15, costGrowth: 1, maxLevel: 1, effectKind: 'autoUnlock', valuePerLevel: 1 },
+  { id: 'resAutoTier', name: 'Auto-Buy Tier Buildings', icon: '⚙️', category: 'automation', description: 'Unlocks automatic buying of Diamond, Mythos, Particle & Tesseract Buildings.', baseCost: 100, costGrowth: 1, maxLevel: 1, effectKind: 'autoUnlock', valuePerLevel: 1 },
+  { id: 'resAutoAnt', name: 'Auto-Buy Ant Producers', icon: '🐜', category: 'automation', description: 'Unlocks automatic buying of Ant Producers.', baseCost: 250, costGrowth: 1, maxLevel: 1, effectKind: 'autoUnlock', valuePerLevel: 1 },
+  { id: 'resAutoRune', name: 'Auto-Level Runes', icon: '✨', category: 'automation', description: 'Automatically levels up Runes when XP is sufficient.', baseCost: 500, costGrowth: 1, maxLevel: 1, effectKind: 'autoUnlock', valuePerLevel: 1 },
+]
+
+export const RESEARCH_BY_ID: Record<string, ResearchDef> = Object.fromEntries(
+  RESEARCHES.map((r) => [r.id, r]),
+)
+
+// ---------------------------------------------------------------------------
+// Corruptions (Ascension score multipliers with real debuffs)
+// ---------------------------------------------------------------------------
+export interface CorruptionDef {
+  id: CorruptionId
+  name: string
+  icon: string
+  description: string
+  debuffPerLevel: string
+  scoreMultPerLevel: number
+  maxLevel: number
+}
+
+export const CORRUPTIONS: readonly CorruptionDef[] = [
+  { id: 'viscosity', name: 'Viscosity', icon: '🍯', description: 'Slows down Accelerator & Multiplier effectiveness.', debuffPerLevel: '-5% prod exponent per level', scoreMultPerLevel: 0.25, maxLevel: 14 },
+  { id: 'dilation', name: 'Spacial Dilation', icon: '🌀', description: 'Reduces all coin production.', debuffPerLevel: '÷2 production per level', scoreMultPerLevel: 0.3, maxLevel: 14 },
+  { id: 'hyperchallenge', name: 'Hyperchallenged', icon: '🔥', description: 'Increases building cost scaling.', debuffPerLevel: '+20% building cost per level', scoreMultPerLevel: 0.25, maxLevel: 14 },
+  { id: 'illiteracy', name: 'Scientific Illiteracy', icon: '📉', description: 'Reduces Obtainium gain during the run.', debuffPerLevel: '-6% Obtainium per level', scoreMultPerLevel: 0.2, maxLevel: 14 },
+  { id: 'deflation', name: 'Market Deflation', icon: '💸', description: 'Reduces Diamond & Mythos gains.', debuffPerLevel: '-6% Prestige/Transcend gain per level', scoreMultPerLevel: 0.2, maxLevel: 14 },
+  { id: 'extinction', name: 'Extinction', icon: '☄️', description: 'Reduces Ant production.', debuffPerLevel: '÷1.5 Ant production per level', scoreMultPerLevel: 0.25, maxLevel: 14 },
+  { id: 'drought', name: 'Drought', icon: '🏜️', description: 'Reduces Offering gain during the run.', debuffPerLevel: '-6% Offerings per level', scoreMultPerLevel: 0.2, maxLevel: 14 },
+  { id: 'recession', name: 'Financial Recession', icon: '📊', description: 'Heavily taxes coin production.', debuffPerLevel: '÷3 coin production per level', scoreMultPerLevel: 0.35, maxLevel: 14 },
+]
+
+// ---------------------------------------------------------------------------
+// Quark Shop (Consumable Potions & Permanent Shop Upgrades)
+// ---------------------------------------------------------------------------
+export interface ShopUpgradeDef {
+  id: string
+  name: string
+  icon: string
+  description: string
+  baseCost: number
+  costGrowth: number
+  maxLevel: number
+  effectKind: 'offeringMult' | 'obtainiumMult' | 'allMult' | 'cubeMult' | 'antMult'
+  valuePerLevel: number
+}
+
+export const SHOP_UPGRADES: readonly ShopUpgradeDef[] = [
+  { id: 'shopOffering', name: 'Offering EX', icon: '🎁', description: 'Permanent +20% Offering gain per level.', baseCost: 100, costGrowth: 1.8, maxLevel: 25, effectKind: 'offeringMult', valuePerLevel: 0.2 },
+  { id: 'shopObtainium', name: 'Obtainium EX', icon: '💫', description: 'Permanent +20% Obtainium gain per level.', baseCost: 100, costGrowth: 1.8, maxLevel: 25, effectKind: 'obtainiumMult', valuePerLevel: 0.2 },
+  { id: 'shopChronometer', name: 'Chronometer', icon: '⏱️', description: 'Permanent +15% all production per level.', baseCost: 250, costGrowth: 2, maxLevel: 25, effectKind: 'allMult', valuePerLevel: 0.15 },
+  { id: 'shopCube', name: 'Cube Booster', icon: '🧊', description: 'Permanent +20% Wow! Cube gain per level.', baseCost: 300, costGrowth: 2, maxLevel: 25, effectKind: 'cubeMult', valuePerLevel: 0.2 },
+  { id: 'shopAnt', name: 'Ant Speed', icon: '🐜', description: 'Permanent +25% Ant production per level.', baseCost: 200, costGrowth: 1.8, maxLevel: 25, effectKind: 'antMult', valuePerLevel: 0.25 },
+]
+
+export const POTION_QUARK_COST = 50
+export const POTION_DURATION_SECONDS = 300
+
+// ---------------------------------------------------------------------------
+// Platonic Upgrades (bought with Platonic Cubes)
+// ---------------------------------------------------------------------------
+export interface PlatonicUpgradeDef {
+  id: string
+  name: string
+  icon: string
+  description: string
+  baseCost: number
+  costGrowth: number
+  maxLevel: number
+  effectKind: 'allMult' | 'cubeMult' | 'obtainiumMult' | 'offeringMult' | 'quarkMult'
+  valuePerLevel: number
+}
+
+export const PLATONIC_UPGRADES: readonly PlatonicUpgradeDef[] = [
+  { id: 'platAlpha', name: 'Platonic ALPHA', icon: 'α', description: 'All production x3 per level.', baseCost: 5, costGrowth: 3, maxLevel: 10, effectKind: 'allMult', valuePerLevel: 3 },
+  { id: 'platBeta', name: 'Platonic BETA', icon: 'β', description: 'Cube gain +30% per level.', baseCost: 10, costGrowth: 3, maxLevel: 10, effectKind: 'cubeMult', valuePerLevel: 0.3 },
+  { id: 'platOmega', name: 'Platonic OMEGA', icon: 'Ω', description: 'Obtainium & Offering gain +30% per level.', baseCost: 25, costGrowth: 3, maxLevel: 10, effectKind: 'obtainiumMult', valuePerLevel: 0.3 },
+  { id: 'platDelta', name: 'Platonic DELTA', icon: 'Δ', description: 'Quark gain +20% per level.', baseCost: 50, costGrowth: 3, maxLevel: 10, effectKind: 'quarkMult', valuePerLevel: 0.2 },
+]
+
+// ---------------------------------------------------------------------------
+// Octeract Upgrades (bought with Octeracts in Singularity)
+// ---------------------------------------------------------------------------
+export interface OcteractUpgradeDef {
+  id: string
+  name: string
+  icon: string
+  description: string
+  baseCost: number
+  costGrowth: number
+  maxLevel: number
+  effectKind: 'allMult' | 'quarkMult' | 'cubeMult' | 'ambrosiaMult'
+  valuePerLevel: number
+}
+
+export const OCTERACT_UPGRADES: readonly OcteractUpgradeDef[] = [
+  { id: 'octStarter', name: 'Octeract Starter', icon: '🔷', description: 'All production x5 per level.', baseCost: 1, costGrowth: 3, maxLevel: 10, effectKind: 'allMult', valuePerLevel: 5 },
+  { id: 'octQuark', name: 'Octeract Quark Boost', icon: '⚛️', description: 'Quark gain +35% per level.', baseCost: 3, costGrowth: 3, maxLevel: 10, effectKind: 'quarkMult', valuePerLevel: 0.35 },
+  { id: 'octCube', name: 'Octeract Cube Boost', icon: '🧊', description: 'Wow! Cube gain +50% per level.', baseCost: 5, costGrowth: 3, maxLevel: 10, effectKind: 'cubeMult', valuePerLevel: 0.5 },
+  { id: 'octAmbrosia', name: 'Octeract Ambrosia', icon: '🌸', description: 'All production x4 per level.', baseCost: 10, costGrowth: 3, maxLevel: 10, effectKind: 'allMult', valuePerLevel: 4 },
+]
+
+// ---------------------------------------------------------------------------
 // Notations / tabs
 // ---------------------------------------------------------------------------
 export const TAB_IDS = [
   'buildings',
   'upgrades',
+  'research',
   'prestige',
   'challenges',
+  'corruption',
   'quarks',
   'ambrosia',
   'runes',
@@ -748,6 +989,7 @@ export const TAB_IDS = [
   'hepteract',
   'singularity',
   'ants',
+  'achievements',
   'settings',
 ] as const
 

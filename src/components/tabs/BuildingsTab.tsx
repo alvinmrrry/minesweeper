@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useGameStore } from '../../game/store'
 import { useFormat, Panel, Card, Button, StatLine, BuyAmountSelector } from '../ui'
@@ -10,6 +11,7 @@ import {
   getEffectiveBuildingCount,
   getBuildingBulkCost,
   getBuildingNextCost,
+  getTierBuildingCost,
   maxAffordableBuildings,
   getAccelMultBulkCost,
   maxAffordableAccelMult,
@@ -19,6 +21,10 @@ import {
 } from '../../game/formulas'
 import {
   COIN_BUILDINGS,
+  DIAMOND_BUILDINGS,
+  MYTHOS_BUILDINGS,
+  PARTICLE_BUILDINGS,
+  TESSERACT_BUILDINGS,
   ACCELERATOR_DEF,
   MULTIPLIER_DEF,
   ACCELERATOR_BOOST_DEF,
@@ -27,6 +33,7 @@ import {
 
 export default function BuildingsTab() {
   const { t } = useTranslation()
+  const [tierTab, setTierTab] = useState<'diamond' | 'mythos' | 'particle' | 'tesseract'>('diamond')
   const game = useGameStore((s) => s.game)
   const store = useGameStore.getState()
   const { fmt, whole } = useFormat()
@@ -224,6 +231,66 @@ export default function BuildingsTab() {
             </Button>
           </div>
         </Card>
+      </div>
+
+      <h3 className="font-semibold mt-6 mb-2">🏛️ Prestige & Higher-Tier Buildings</h3>
+      <div className="row-wrap mb-3">
+        {(
+          [
+            ['diamond', `💎 Diamond (Crystals: ${fmt(game.resources.crystals)})`],
+            ['mythos', `⭐ Mythos (Shards: ${fmt(game.resources.mythosShards)})`],
+            ['particle', `⚛️ Particle (Atoms: ${fmt(game.resources.atoms)})`],
+            ['tesseract', `🧊 Tesseract (Constant: ${fmt(game.resources.constant)})`],
+          ] as const
+        ).map(([id, label]) => (
+          <Button
+            key={id}
+            size="sm"
+            variant={tierTab === id ? 'primary' : 'ghost'}
+            onClick={() => setTierTab(id)}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+      <div className="grid-cards">
+        {(() => {
+          const cfg = {
+            diamond: { defs: DIAMOND_BUILDINGS, owned: game.diamondBuildings, gen: game.generatedDiamondBuildings, currency: 'diamonds' as const, label: 'Diamonds' },
+            mythos: { defs: MYTHOS_BUILDINGS, owned: game.mythosBuildings, gen: game.generatedMythosBuildings, currency: 'mythos' as const, label: 'Mythos' },
+            particle: { defs: PARTICLE_BUILDINGS, owned: game.particleBuildings, gen: game.generatedParticleBuildings, currency: 'particles' as const, label: 'Particles' },
+            tesseract: { defs: TESSERACT_BUILDINGS, owned: game.tesseractBuildings, gen: game.generatedTesseractBuildings, currency: 'tesseracts' as const, label: 'Tesseracts' },
+          }[tierTab]
+          return cfg.defs.map((def) => {
+            const owned = (cfg.owned as Record<string, number>)[def.id] ?? 0
+            const generated = (cfg.gen as Record<string, typeof game.resources.coins>)[def.id]
+            const cost = getTierBuildingCost(def, owned)
+            const canAfford = game.resources[cfg.currency].gte(cost)
+            return (
+              <Card key={def.id}>
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="text-2xl">{def.icon}</span>
+                  <div>
+                    <div className="font-semibold">{def.name}</div>
+                    <div className="muted text-xs">{def.description}</div>
+                  </div>
+                </div>
+                <StatLine label={t('common.owned')} value={`${owned} (+${fmt(generated)})`} />
+                <StatLine label={t('common.cost')} value={`${fmt(cost)} ${cfg.label}`} />
+                <div className="mt-3">
+                  <Button
+                    size="sm"
+                    variant={canAfford ? 'primary' : 'ghost'}
+                    disabled={!canAfford}
+                    onClick={() => store.buyTierBuilding(tierTab, def.id)}
+                  >
+                    {t('common.buy')}
+                  </Button>
+                </div>
+              </Card>
+            )
+          })
+        })()}
       </div>
     </Panel>
   )

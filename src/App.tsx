@@ -9,8 +9,10 @@ import CurrencyHeader from './components/CurrencyHeader'
 import TabNav from './components/TabNav'
 import BuildingsTab from './components/tabs/BuildingsTab'
 import UpgradesTab from './components/tabs/UpgradesTab'
+import ResearchTab from './components/tabs/ResearchTab'
 import PrestigeTab from './components/tabs/PrestigeTab'
 import ChallengesTab from './components/tabs/ChallengesTab'
+import CorruptionTab from './components/tabs/CorruptionTab'
 import QuarksTab from './components/tabs/QuarksTab'
 import AmbrosiaTab from './components/tabs/AmbrosiaTab'
 import RunesTab from './components/tabs/RunesTab'
@@ -19,14 +21,17 @@ import CubeTab from './components/tabs/CubeTab'
 import HepteractTab from './components/tabs/HepteractTab'
 import SingularityTab from './components/tabs/SingularityTab'
 import AntsTab from './components/tabs/AntsTab'
+import AchievementsTab from './components/tabs/AchievementsTab'
 import SettingsTab from './components/tabs/SettingsTab'
 import { formatNumber, formatTime } from './utils/formatting'
 
 const TAB_MAP: Record<TabId, ComponentType> = {
   buildings: BuildingsTab,
   upgrades: UpgradesTab,
+  research: ResearchTab,
   prestige: PrestigeTab,
   challenges: ChallengesTab,
+  corruption: CorruptionTab,
   quarks: QuarksTab,
   ambrosia: AmbrosiaTab,
   runes: RunesTab,
@@ -35,6 +40,7 @@ const TAB_MAP: Record<TabId, ComponentType> = {
   hepteract: HepteractTab,
   singularity: SingularityTab,
   ants: AntsTab,
+  achievements: AchievementsTab,
   settings: SettingsTab,
 }
 

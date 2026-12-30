@@ -63,7 +63,7 @@ export default function RunesTab() {
                 <div className="mt-2 text-sm text-muted">
                   <span className="mono">{fmt(nextCost)} {t('runes.xp')}</span>
                 </div>
-                <div className="mt-3 flex items-center gap-2">
+                <div className="mt-3 flex flex-wrap items-center gap-2">
                   <Button
                     variant={canAfford ? 'primary' : 'ghost'}
                     size="sm"
@@ -71,6 +71,28 @@ export default function RunesTab() {
                     disabled={!canAfford || !isUnlocked}
                   >
                     {t('runes.levelUp')}
+                  </Button>
+                  <Button
+                    variant="gold"
+                    size="sm"
+                    onClick={() => useGameStore.getState().sacrificeOfferingsToRune(def.id)}
+                    disabled={game.resources.offerings.lt(1)}
+                  >
+                    Sacrifice Offerings
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => useGameStore.getState().upgradeRuneBlessing(def.id)}
+                  >
+                    Blessing Lv.{game.runeBlessings[def.id] ?? 0}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => useGameStore.getState().upgradeRuneSpirit(def.id)}
+                  >
+                    Spirit Lv.{game.runeSpirits[def.id] ?? 0}
                   </Button>
                 </div>
               </Card>

@@ -2,23 +2,35 @@ import { create } from 'zustand'
 import Decimal from 'decimal.js'
 import {
   AMBROSIA_UPGRADE_BY_ID,
+  ANT_PRODUCERS,
   ANT_PRODUCER_BY_ID,
   ANT_GENERATION_FACTOR,
   ANT_UPGRADE_BY_ID,
   BUILDING_BY_ID,
   BUILDING_GENERATION_FACTOR,
   CHALLENGE_BY_ID,
+  CORRUPTIONS,
   CUBE_BLESSING_BY_ID,
   CUBE_FORGE_COST,
   CUBE_OPEN_COST,
   CUBE_UPGRADE_BY_ID,
+  DIAMOND_BUILDINGS,
   HEPTERACT_UPGRADE_BY_ID,
+  MYTHOS_BUILDINGS,
+  OCTERACT_UPGRADES,
+  PARTICLE_BUILDINGS,
+  PLATONIC_UPGRADES,
+  POTION_DURATION_SECONDS,
+  POTION_QUARK_COST,
   POWDER_REFINE_COST,
   QUARK_UPGRADE_BY_ID,
+  RESEARCH_BY_ID,
   RUNES,
+  SHOP_UPGRADES,
   SINGULARITY_CHALLENGE_BY_ID,
   SINGULARITY_UPGRADE_BY_ID,
   TALISMAN_BY_ID,
+  TESSERACT_BUILDINGS,
   UPGRADE_BY_ID,
   UPGRADES,
 } from './data'
@@ -37,16 +49,20 @@ import {
   getChallengeMaxCompletions,
   getBoostBulkCost,
   getCoinProductionWithEffects,
+  getCorruptionScoreMultiplier,
   getEffects,
   getPrestigeGain,
   getReincarnationGain,
+  getResearchCost,
   getRuneLevelCost,
   getRuneResetXp,
+  getScaledCost,
   getScalingCost,
   getSingularityChallengeGoal,
   getSingularityRewards,
   getStartingCoins,
   getTalismanCost,
+  getTierBuildingCost,
   getTranscensionGain,
   isChallengeUnlocked,
   maxAffordableAccelMult,
@@ -72,10 +88,15 @@ import {
 } from './save'
 import type {
   AntProducerId,
+  AutomationState,
+  BuildingTier,
   BuyAmount,
   CoinBuildingId,
+  CorruptionId,
   GameState,
+  RuneId,
   SettingsState,
+  TalismanId,
 } from './types'
 import { notifyError, notifyInfo, notifySuccess } from '../utils/notify'
 
@@ -89,10 +110,15 @@ export interface GameActions {
   tick: (dtSeconds: number) => void
 
   buyBuilding: (id: CoinBuildingId, amount?: BuyAmount) => void
+  buyTierBuilding: (tier: Exclude<BuildingTier, 'coin'>, id: string) => void
   buyAccelerator: (amount?: BuyAmount) => void
   buyMultiplier: (amount?: BuyAmount) => void
   buyAcceleratorBoost: (amount?: number) => void
   buyUpgrade: (id: string) => void
+  buyResearch: (id: string) => void
+
+  setNextCorruption: (id: CorruptionId, level: number) => void
+  resetCorruptions: () => void
 
   prestige: () => void
   transcend: () => void
@@ -106,17 +132,27 @@ export interface GameActions {
   exitSingularityChallenge: () => void
 
   buyQuarkUpgrade: (id: string) => void
+  buyShopUpgrade: (id: string) => void
+  buyPotion: (kind: 'offering' | 'obtainium') => void
+  usePotion: (kind: 'offering' | 'obtainium') => void
   buyAmbrosiaUpgrade: (id: string) => void
   levelRune: (id: string) => void
   levelAllRunes: () => void
+  sacrificeOfferingsToRune: (id: RuneId) => void
+  upgradeRuneBlessing: (id: RuneId) => void
+  upgradeRuneSpirit: (id: RuneId) => void
   buyTalisman: (id: string) => void
+  enhanceTalismanRarity: (id: TalismanId) => void
 
   openCubes: (count: number) => void
   buyCubeUpgrade: (id: string) => void
   buyCubeBlessing: (id: string) => void
+  buyPlatonicUpgrade: (id: string) => void
   forgeHepteract: () => void
   refinePowder: () => void
   buyHepteractUpgrade: (id: string) => void
+  forgeOcteract: () => void
+  buyOcteractUpgrade: (id: string) => void
 
   buySingularityUpgrade: (id: string) => void
 
@@ -124,6 +160,7 @@ export interface GameActions {
   buyAntUpgrade: (id: string) => void
   sacrificeAnts: () => void
 
+  toggleAutomation: (key: keyof AutomationState) => void
   setSetting: <K extends keyof SettingsState>(key: K, value: SettingsState[K]) => void
 
   saveNow: () => void
@@ -287,8 +324,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       )
     }
 
-    // Ant production & generation
-    const antTierIds: AntProducerId[] = ['workers', 'breeders', 'metaBreeders', 'megaBreeders']
+    // Ant production & generation (all 8 tiers)
+    const antTierIds: AntProducerId[] = ANT_PRODUCERS.map((p) => p.id)
     for (let i = antTierIds.length - 1; i >= 1; i--) {
       const id = antTierIds[i]
       const lower = antTierIds[i - 1]
@@ -306,6 +343,62 @@ export const useGameStore = create<GameStore>((set, get) => ({
       .mul(effects.antMult)
     if (antRate.gt(0)) {
       draft.resources.ants = draft.resources.ants.add(antRate.mul(dt))
+      draft.resources.antCrumbs = draft.resources.antCrumbs.add(antRate.mul(0.5).mul(dt))
+    }
+
+    // Multi-tier building generation (Diamond -> Crystals, Mythos -> Shards, Particle -> Atoms, Tesseract -> Constant)
+    const simTier = <T extends string>(
+      defs: readonly { id: T; baseProduction: number }[],
+      owned: Record<T, number>,
+      gen: Record<T, Decimal>,
+      outputKey: 'crystals' | 'mythosShards' | 'atoms' | 'constant',
+    ) => {
+      for (let i = defs.length - 1; i >= 1; i--) {
+        const cur = defs[i]
+        const lower = defs[i - 1]
+        const eff = D(owned[cur.id]).add(gen[cur.id])
+        if (eff.gt(0)) {
+          gen[lower.id] = gen[lower.id].add(eff.mul(cur.baseProduction).mul(dt))
+        }
+      }
+      const baseDef = defs[0]
+      const baseEff = D(owned[baseDef.id]).add(gen[baseDef.id])
+      if (baseEff.gt(0)) {
+        draft.resources[outputKey] = draft.resources[outputKey].add(baseEff.mul(baseDef.baseProduction).mul(dt))
+      }
+    }
+    simTier(DIAMOND_BUILDINGS, draft.diamondBuildings, draft.generatedDiamondBuildings, 'crystals')
+    simTier(MYTHOS_BUILDINGS, draft.mythosBuildings, draft.generatedMythosBuildings, 'mythosShards')
+    simTier(PARTICLE_BUILDINGS, draft.particleBuildings, draft.generatedParticleBuildings, 'atoms')
+    simTier(TESSERACT_BUILDINGS, draft.tesseractBuildings, draft.generatedTesseractBuildings, 'constant')
+
+    // Potion timers
+    if (draft.potions.offeringSeconds > 0) {
+      draft.potions.offeringSeconds = Math.max(0, draft.potions.offeringSeconds - dtSeconds)
+    }
+    if (draft.potions.obtainiumSeconds > 0) {
+      draft.potions.obtainiumSeconds = Math.max(0, draft.potions.obtainiumSeconds - dtSeconds)
+    }
+
+    // Automation (unlocked via Research)
+    if (draft.automation.coinBuildings && (draft.researches.resAutoCoin ?? 0) > 0) {
+      for (const id of coinTierIds) {
+        const cost = getBuildingBulkCost(draft, id, 1)
+        if (draft.resources.coins.gte(cost)) {
+          draft.resources.coins = draft.resources.coins.sub(cost)
+          draft.buildings[id] += 1
+        }
+      }
+    }
+    if (draft.automation.runes && (draft.researches.resAutoRune ?? 0) > 0) {
+      for (const r of RUNES) {
+        const rune = draft.runes[r.id]
+        const cost = getRuneLevelCost(rune.level)
+        if (rune.xp.gte(cost)) {
+          rune.xp = rune.xp.sub(cost)
+          rune.level += 1
+        }
+      }
     }
 
     // Challenge completion checks
@@ -511,14 +604,21 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return
     }
     const draft = cloneState(game)
+    const corrMult = getCorruptionScoreMultiplier(draft)
     const rewards = getAscensionRewards(draft)
     const xp = getRuneResetXp(draft, draft.counters.coinsThisAscension, 25)
     addRuneXp(draft, xp)
-    draft.resources.obtainium = draft.resources.obtainium.add(rewards.obtainium)
-    draft.resources.offerings = draft.resources.offerings.add(rewards.offerings)
-    draft.resources.wowCubes = draft.resources.wowCubes.add(rewards.wowCubes)
+    draft.resources.obtainium = draft.resources.obtainium.add(rewards.obtainium.mul(corrMult).floor())
+    draft.resources.offerings = draft.resources.offerings.add(rewards.offerings.mul(corrMult).floor())
+    draft.resources.wowCubes = draft.resources.wowCubes.add(rewards.wowCubes.mul(corrMult).floor())
     draft.resources.ambrosia = draft.resources.ambrosia.add(rewards.ambrosia)
     draft.resources.redAmbrosia = draft.resources.redAmbrosia.add(rewards.redAmbrosia)
+    draft.resources.talismanShards = draft.resources.talismanShards.add(D(5).mul(corrMult).floor())
+    if (corrMult.gt(draft.counters.highestAscensionScore)) {
+      draft.counters.highestAscensionScore = corrMult
+    }
+    // Apply queued Corruptions for the next Ascension
+    draft.corruptions = { ...draft.nextCorruptions }
     draft.counters.ascensionCount += 1
     const start = resetCoinsRun(draft)
     draft.resources.diamonds = new Decimal(0)
@@ -1004,6 +1104,230 @@ export const useGameStore = create<GameStore>((set, get) => ({
       },
     })
     notifySuccess(`Simulated ${Math.round(effective)} seconds of offline progress.`)
+  },
+
+  buyTierBuilding: (tier, id) => {
+    const { game } = get()
+    const draft = cloneState(game)
+    const map = {
+      diamond: { defs: DIAMOND_BUILDINGS, owned: draft.diamondBuildings, currency: 'diamonds' as const },
+      mythos: { defs: MYTHOS_BUILDINGS, owned: draft.mythosBuildings, currency: 'mythos' as const },
+      particle: { defs: PARTICLE_BUILDINGS, owned: draft.particleBuildings, currency: 'particles' as const },
+      tesseract: { defs: TESSERACT_BUILDINGS, owned: draft.tesseractBuildings, currency: 'tesseracts' as const },
+    }[tier]
+    const def = map.defs.find((d) => d.id === id)
+    if (!def) return
+    const currentOwned = (map.owned as Record<string, number>)[id] ?? 0
+    const cost = getTierBuildingCost(def, currentOwned)
+    if (draft.resources[map.currency].lt(cost)) {
+      notifyError(`Not enough ${map.currency}.`)
+      return
+    }
+    draft.resources[map.currency] = draft.resources[map.currency].sub(cost)
+    ;(map.owned as Record<string, number>)[id] = currentOwned + 1
+    set({ game: draft })
+  },
+
+  buyResearch: (id) => {
+    const { game } = get()
+    const def = RESEARCH_BY_ID[id]
+    if (!def) return
+    const level = game.researches[id] ?? 0
+    if (level >= def.maxLevel) return
+    const cost = getResearchCost(def.baseCost, def.costGrowth, level)
+    if (game.resources.obtainium.lt(cost)) {
+      notifyError('Not enough Obtainium.')
+      return
+    }
+    const draft = cloneState(game)
+    draft.resources.obtainium = draft.resources.obtainium.sub(cost)
+    draft.researches[id] = level + 1
+    set({ game: draft })
+    notifySuccess(`Researched ${def.name} (Lv. ${level + 1})!`)
+  },
+
+  setNextCorruption: (id, level) => {
+    const { game } = get()
+    const def = CORRUPTIONS.find((c) => c.id === id)
+    if (!def) return
+    const clamped = Math.min(def.maxLevel, Math.max(0, Math.floor(level)))
+    const draft = cloneState(game)
+    draft.nextCorruptions[id] = clamped
+    set({ game: draft })
+  },
+
+  resetCorruptions: () => {
+    const { game } = get()
+    const draft = cloneState(game)
+    for (const def of CORRUPTIONS) {
+      draft.nextCorruptions[def.id] = 0
+    }
+    set({ game: draft })
+    notifyInfo('Next Ascension Corruptions reset to 0.')
+  },
+
+  sacrificeOfferingsToRune: (id) => {
+    const { game } = get()
+    if (game.resources.offerings.lt(1)) {
+      notifyError('You need at least 1 Offering to sacrifice.')
+      return
+    }
+    const draft = cloneState(game)
+    const effects = getEffects(draft)
+    const spent = draft.resources.offerings
+    draft.resources.offerings = new Decimal(0)
+    const xpGain = spent.mul(10).mul(effects.runeXpMult)
+    draft.runes[id].xp = draft.runes[id].xp.add(xpGain)
+    set({ game: draft })
+    notifySuccess(`Sacrificed Offerings for +${xpGain.floor().toString()} Rune XP!`)
+  },
+
+  upgradeRuneBlessing: (id) => {
+    const { game } = get()
+    const level = game.runeBlessings[id] ?? 0
+    const cost = getScaledCost(10, 2, level)
+    if (game.resources.offerings.lt(cost)) {
+      notifyError('Not enough Offerings.')
+      return
+    }
+    const draft = cloneState(game)
+    draft.resources.offerings = draft.resources.offerings.sub(cost)
+    draft.runeBlessings[id] = level + 1
+    set({ game: draft })
+  },
+
+  upgradeRuneSpirit: (id) => {
+    const { game } = get()
+    const level = game.runeSpirits[id] ?? 0
+    const cost = getScaledCost(25, 2.5, level)
+    if (game.resources.offerings.lt(cost)) {
+      notifyError('Not enough Offerings.')
+      return
+    }
+    const draft = cloneState(game)
+    draft.resources.offerings = draft.resources.offerings.sub(cost)
+    draft.runeSpirits[id] = level + 1
+    set({ game: draft })
+  },
+
+  enhanceTalismanRarity: (id) => {
+    const { game } = get()
+    const current = game.talismanRarity[id] ?? 1
+    if (current >= 6) return
+    const cost = getScaledCost(10, 4, current - 1)
+    if (game.resources.talismanShards.lt(cost)) {
+      notifyError('Not enough Talisman Shards.')
+      return
+    }
+    const draft = cloneState(game)
+    draft.resources.talismanShards = draft.resources.talismanShards.sub(cost)
+    draft.talismanRarity[id] = current + 1
+    set({ game: draft })
+    notifySuccess('Talisman Rarity enhanced!')
+  },
+
+  buyShopUpgrade: (id) => {
+    const { game } = get()
+    const def = SHOP_UPGRADES.find((u) => u.id === id)
+    if (!def) return
+    const level = game.shopUpgrades[id] ?? 0
+    if (level >= def.maxLevel) return
+    const cost = getScaledCost(def.baseCost, def.costGrowth, level)
+    if (game.resources.quarks.lt(cost)) {
+      notifyError('Not enough Quarks.')
+      return
+    }
+    const draft = cloneState(game)
+    draft.resources.quarks = draft.resources.quarks.sub(cost)
+    draft.shopUpgrades[id] = level + 1
+    set({ game: draft })
+    notifySuccess(`Purchased ${def.name} (Lv. ${level + 1})!`)
+  },
+
+  buyPotion: (kind) => {
+    const { game } = get()
+    if (game.resources.quarks.lt(POTION_QUARK_COST)) {
+      notifyError('Not enough Quarks.')
+      return
+    }
+    const draft = cloneState(game)
+    draft.resources.quarks = draft.resources.quarks.sub(POTION_QUARK_COST)
+    if (kind === 'offering') draft.potions.offeringOwned += 1
+    else draft.potions.obtainiumOwned += 1
+    set({ game: draft })
+    notifySuccess(`Bought 1 ${kind === 'offering' ? 'Offering' : 'Obtainium'} Potion!`)
+  },
+
+  usePotion: (kind) => {
+    const { game } = get()
+    const draft = cloneState(game)
+    if (kind === 'offering') {
+      if (draft.potions.offeringOwned <= 0) return
+      draft.potions.offeringOwned -= 1
+      draft.potions.offeringSeconds += POTION_DURATION_SECONDS
+    } else {
+      if (draft.potions.obtainiumOwned <= 0) return
+      draft.potions.obtainiumOwned -= 1
+      draft.potions.obtainiumSeconds += POTION_DURATION_SECONDS
+    }
+    set({ game: draft })
+    notifySuccess(`Activated 2x ${kind === 'offering' ? 'Offering' : 'Obtainium'} Potion for 5 minutes!`)
+  },
+
+  buyPlatonicUpgrade: (id) => {
+    const { game } = get()
+    const def = PLATONIC_UPGRADES.find((u) => u.id === id)
+    if (!def) return
+    const level = game.platonicUpgrades[id] ?? 0
+    if (level >= def.maxLevel) return
+    const cost = getScaledCost(def.baseCost, def.costGrowth, level)
+    if (game.resources.platonicCubes.lt(cost)) {
+      notifyError('Not enough Platonic Cubes.')
+      return
+    }
+    const draft = cloneState(game)
+    draft.resources.platonicCubes = draft.resources.platonicCubes.sub(cost)
+    draft.platonicUpgrades[id] = level + 1
+    set({ game: draft })
+    notifySuccess(`Purchased ${def.name} (Lv. ${level + 1})!`)
+  },
+
+  forgeOcteract: () => {
+    const { game } = get()
+    if (game.resources.hepteracts.lt(100)) {
+      notifyError('Need 100 Hepteracts to forge an Octeract.')
+      return
+    }
+    const draft = cloneState(game)
+    draft.resources.hepteracts = draft.resources.hepteracts.sub(100)
+    draft.resources.octeracts = draft.resources.octeracts.add(1)
+    set({ game: draft })
+    notifySuccess('Forged 1 Octeract!')
+  },
+
+  buyOcteractUpgrade: (id) => {
+    const { game } = get()
+    const def = OCTERACT_UPGRADES.find((u) => u.id === id)
+    if (!def) return
+    const level = game.octeractUpgrades[id] ?? 0
+    if (level >= def.maxLevel) return
+    const cost = getScaledCost(def.baseCost, def.costGrowth, level)
+    if (game.resources.octeracts.lt(cost)) {
+      notifyError('Not enough Octeracts.')
+      return
+    }
+    const draft = cloneState(game)
+    draft.resources.octeracts = draft.resources.octeracts.sub(cost)
+    draft.octeractUpgrades[id] = level + 1
+    set({ game: draft })
+    notifySuccess(`Purchased ${def.name} (Lv. ${level + 1})!`)
+  },
+
+  toggleAutomation: (key) => {
+    const { game } = get()
+    const draft = cloneState(game)
+    draft.automation[key] = !draft.automation[key]
+    set({ game: draft })
   },
 }))
 

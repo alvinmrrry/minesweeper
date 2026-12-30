@@ -1,11 +1,12 @@
 import { useTranslation } from 'react-i18next'
-import { SINGULARITY_CHALLENGES, SINGULARITY_UPGRADES } from '../../game/data'
+import { OCTERACT_UPGRADES, SINGULARITY_CHALLENGES, SINGULARITY_UPGRADES } from '../../game/data'
 import { useGameStore } from '../../game/store'
 import {
   SINGULARITY_REQUIREMENT,
   canSingularityReset,
   getSingularityPassiveMult,
   getChallengeMaxCompletions,
+  getScaledCost,
   getScalingCost,
   getSingularityChallengeGoal,
   getSingularityRewards,
@@ -135,6 +136,43 @@ export default function SingularityTab() {
                   onClick={() => store.buySingularityUpgrade(upgrade.id)}
                 >
                   {t('common.buy')}
+                </Button>
+              </div>
+            </Card>
+          )
+        })}
+      </div>
+
+      <h3 className="font-semibold mb-2 mt-6">🔷 Octeracts ({fmt(game.resources.octeracts)})</h3>
+      <div className="mb-3">
+        <Button
+          size="sm"
+          variant="gold"
+          disabled={game.resources.hepteracts.lt(100)}
+          onClick={() => store.forgeOcteract()}
+        >
+          Forge 1 Octeract (100 Hepteracts)
+        </Button>
+      </div>
+      <div className="grid-cards">
+        {OCTERACT_UPGRADES.map((u) => {
+          const level = game.octeractUpgrades[u.id] ?? 0
+          const maxed = level >= u.maxLevel
+          const cost = getScaledCost(u.baseCost, u.costGrowth, level)
+          return (
+            <Card key={u.id}>
+              <div className="font-semibold">
+                {u.icon} {u.name} (Lv. {level}/{u.maxLevel})
+              </div>
+              <div className="muted text-xs mt-1">{u.description}</div>
+              <StatLine label={t('common.cost')} value={maxed ? 'Maxed' : `${fmt(cost)} Octeracts`} />
+              <div className="mt-3">
+                <Button
+                  size="sm"
+                  disabled={maxed || game.resources.octeracts.lt(cost)}
+                  onClick={() => store.buyOcteractUpgrade(u.id)}
+                >
+                  {maxed ? 'Maxed' : t('common.buy')}
                 </Button>
               </div>
             </Card>

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useGameStore } from '../../game/store'
 import { useFormat, Panel, Card, Button, Chip, LockHint, StatLine, BuyAmountSelector } from '../ui'
-import { getAntProductionPerSecond, getAntProducerBulkCost, getAntProducerNextCost, maxAffordableAntProducers, getAntSacrificeRewards, getScalingCost, resolvePurchaseCount } from '../../game/formulas'
+import { getAntElo, getAntProductionPerSecond, getAntProducerBulkCost, getAntProducerNextCost, maxAffordableAntProducers, getAntSacrificeRewards, getScalingCost, resolvePurchaseCount } from '../../game/formulas'
 import { ANT_PRODUCERS, ANT_UPGRADES } from '../../game/data'
 
 export default function AntsTab() {
@@ -78,11 +78,17 @@ export default function AntsTab() {
             {rewards ? (
                 <>
                     <div className="mt-2">{t('ants.sacrificeRewards')}</div>
+                    <StatLine label="Ant ELO" value={String(getAntElo(game))} />
+                    <StatLine label="Ant Crumbs" value={fmt(game.resources.antCrumbs)} />
                     <StatLine label={t('common.offerings')} value={fmt(rewards.offerings)} />
                     <StatLine label={t('common.wowCubes')} value={fmt(rewards.wowCubes)} />
                 </>
             ) : (
-                <div className="mt-2">{t('ants.minHint')}</div>
+                <>
+                    <StatLine label="Ant ELO" value={String(getAntElo(game))} />
+                    <StatLine label="Ant Crumbs" value={fmt(game.resources.antCrumbs)} />
+                    <div className="mt-2">{t('ants.minHint')}</div>
+                </>
             )}
             <Button variant="danger" size="sm" disabled={!rewards} onClick={() => sacrificeAnts()}>
                 {t('ants.sacrifice')}

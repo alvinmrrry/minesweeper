@@ -4,8 +4,10 @@ import { TAB_IDS, type TabId } from '../game/data'
 const TAB_ICONS: Record<TabId, string> = {
   buildings: '🏠',
   upgrades: '⚡',
+  research: '🔬',
   prestige: '🌟',
   challenges: '🏆',
+  corruption: '☣️',
   quarks: '⚛️',
   ambrosia: '🌸',
   runes: '⚔️',
@@ -14,6 +16,7 @@ const TAB_ICONS: Record<TabId, string> = {
   hepteract: '🔺',
   singularity: '✨',
   ants: '🐜',
+  achievements: '🎖️',
   settings: '⚙️',
 }
 

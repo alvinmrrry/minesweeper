@@ -6,10 +6,15 @@ import {
   BUILDING_GENERATION_FACTOR,
   CHALLENGE_BY_ID,
   COIN_BUILDINGS,
+  CORRUPTIONS,
+  DIAMOND_BUILDINGS,
+  MYTHOS_BUILDINGS,
+  PARTICLE_BUILDINGS,
   RUNES,
   SAVE_VERSION,
   SINGULARITY_CHALLENGE_BY_ID,
   TALISMANS,
+  TESSERACT_BUILDINGS,
 } from './data'
 import {
   getAcceleratorEffect,
@@ -88,21 +93,46 @@ export function serializeState(state: GameState): any {
     generatedBuildings: Object.fromEntries(
       Object.entries(state.generatedBuildings).map(([k, v]) => [k, v.toString()]),
     ),
+    diamondBuildings: { ...state.diamondBuildings },
+    generatedDiamondBuildings: Object.fromEntries(
+      Object.entries(state.generatedDiamondBuildings).map(([k, v]) => [k, v.toString()]),
+    ),
+    mythosBuildings: { ...state.mythosBuildings },
+    generatedMythosBuildings: Object.fromEntries(
+      Object.entries(state.generatedMythosBuildings).map(([k, v]) => [k, v.toString()]),
+    ),
+    particleBuildings: { ...state.particleBuildings },
+    generatedParticleBuildings: Object.fromEntries(
+      Object.entries(state.generatedParticleBuildings).map(([k, v]) => [k, v.toString()]),
+    ),
+    tesseractBuildings: { ...state.tesseractBuildings },
+    generatedTesseractBuildings: Object.fromEntries(
+      Object.entries(state.generatedTesseractBuildings).map(([k, v]) => [k, v.toString()]),
+    ),
     accelerators: state.accelerators.toString(),
     multipliers: state.multipliers.toString(),
     acceleratorBoosts: state.acceleratorBoosts,
     upgrades: { ...state.upgrades },
+    researches: { ...state.researches },
     challengeCompletions: { ...state.challengeCompletions },
     activeChallenge: state.activeChallenge,
+    corruptions: { ...state.corruptions },
+    nextCorruptions: { ...state.nextCorruptions },
     runes: Object.fromEntries(
       Object.entries(state.runes).map(([k, v]) => [k, { xp: v.xp.toString(), level: v.level }]),
     ),
+    runeBlessings: { ...state.runeBlessings },
+    runeSpirits: { ...state.runeSpirits },
     talismans: { ...state.talismans },
+    talismanRarity: { ...state.talismanRarity },
     ambrosiaUpgrades: { ...state.ambrosiaUpgrades },
     quarkUpgrades: { ...state.quarkUpgrades },
+    shopUpgrades: { ...state.shopUpgrades },
     cubeUpgrades: { ...state.cubeUpgrades },
     cubeBlessings: { ...state.cubeBlessings },
+    platonicUpgrades: { ...state.platonicUpgrades },
     hepteractUpgrades: { ...state.hepteractUpgrades },
+    octeractUpgrades: { ...state.octeractUpgrades },
     singularityUpgrades: { ...state.singularityUpgrades },
     antProducers: { ...state.antProducers },
     generatedAntProducers: Object.fromEntries(
@@ -112,6 +142,8 @@ export function serializeState(state: GameState): any {
     antSacrificeCount: state.antSacrificeCount,
     activeSingularityChallenge: state.activeSingularityChallenge,
     singularityChallengeCompletions: { ...state.singularityChallengeCompletions },
+    automation: { ...state.automation },
+    potions: { ...state.potions },
     settings: { ...state.settings },
   }
 }
@@ -232,10 +264,91 @@ export function deserializeState(raw: any): GameState {
 
   base.ambrosiaUpgrades = numRecord(raw.ambrosiaUpgrades)
   base.quarkUpgrades = numRecord(raw.quarkUpgrades)
+  base.shopUpgrades = numRecord(raw.shopUpgrades)
   base.cubeUpgrades = numRecord(raw.cubeUpgrades)
   base.cubeBlessings = numRecord(raw.cubeBlessings)
+  base.platonicUpgrades = numRecord(raw.platonicUpgrades)
   base.hepteractUpgrades = numRecord(raw.hepteractUpgrades)
+  base.octeractUpgrades = numRecord(raw.octeractUpgrades)
   base.singularityUpgrades = numRecord(raw.singularityUpgrades)
+  base.researches = numRecord(raw.researches)
+
+  if (raw.diamondBuildings && typeof raw.diamondBuildings === 'object') {
+    for (const def of DIAMOND_BUILDINGS) {
+      base.diamondBuildings[def.id] = Math.max(0, Math.floor(num(raw.diamondBuildings[def.id], 0)))
+    }
+  }
+  if (raw.generatedDiamondBuildings && typeof raw.generatedDiamondBuildings === 'object') {
+    for (const def of DIAMOND_BUILDINGS) {
+      base.generatedDiamondBuildings[def.id] = dec(raw.generatedDiamondBuildings[def.id], 0)
+    }
+  }
+  if (raw.mythosBuildings && typeof raw.mythosBuildings === 'object') {
+    for (const def of MYTHOS_BUILDINGS) {
+      base.mythosBuildings[def.id] = Math.max(0, Math.floor(num(raw.mythosBuildings[def.id], 0)))
+    }
+  }
+  if (raw.generatedMythosBuildings && typeof raw.generatedMythosBuildings === 'object') {
+    for (const def of MYTHOS_BUILDINGS) {
+      base.generatedMythosBuildings[def.id] = dec(raw.generatedMythosBuildings[def.id], 0)
+    }
+  }
+  if (raw.particleBuildings && typeof raw.particleBuildings === 'object') {
+    for (const def of PARTICLE_BUILDINGS) {
+      base.particleBuildings[def.id] = Math.max(0, Math.floor(num(raw.particleBuildings[def.id], 0)))
+    }
+  }
+  if (raw.generatedParticleBuildings && typeof raw.generatedParticleBuildings === 'object') {
+    for (const def of PARTICLE_BUILDINGS) {
+      base.generatedParticleBuildings[def.id] = dec(raw.generatedParticleBuildings[def.id], 0)
+    }
+  }
+  if (raw.tesseractBuildings && typeof raw.tesseractBuildings === 'object') {
+    for (const def of TESSERACT_BUILDINGS) {
+      base.tesseractBuildings[def.id] = Math.max(0, Math.floor(num(raw.tesseractBuildings[def.id], 0)))
+    }
+  }
+  if (raw.generatedTesseractBuildings && typeof raw.generatedTesseractBuildings === 'object') {
+    for (const def of TESSERACT_BUILDINGS) {
+      base.generatedTesseractBuildings[def.id] = dec(raw.generatedTesseractBuildings[def.id], 0)
+    }
+  }
+  if (raw.corruptions && typeof raw.corruptions === 'object') {
+    for (const def of CORRUPTIONS) {
+      base.corruptions[def.id] = Math.min(def.maxLevel, Math.max(0, Math.floor(num(raw.corruptions[def.id], 0))))
+    }
+  }
+  if (raw.nextCorruptions && typeof raw.nextCorruptions === 'object') {
+    for (const def of CORRUPTIONS) {
+      base.nextCorruptions[def.id] = Math.min(def.maxLevel, Math.max(0, Math.floor(num(raw.nextCorruptions[def.id], 0))))
+    }
+  }
+  if (raw.runeBlessings && typeof raw.runeBlessings === 'object') {
+    for (const def of RUNES) {
+      base.runeBlessings[def.id] = Math.max(0, Math.floor(num(raw.runeBlessings[def.id], 0)))
+    }
+  }
+  if (raw.runeSpirits && typeof raw.runeSpirits === 'object') {
+    for (const def of RUNES) {
+      base.runeSpirits[def.id] = Math.max(0, Math.floor(num(raw.runeSpirits[def.id], 0)))
+    }
+  }
+  if (raw.talismanRarity && typeof raw.talismanRarity === 'object') {
+    for (const def of TALISMANS) {
+      base.talismanRarity[def.id] = Math.min(6, Math.max(1, Math.floor(num(raw.talismanRarity[def.id], 1))))
+    }
+  }
+  if (raw.automation && typeof raw.automation === 'object') {
+    base.automation = { ...base.automation, ...raw.automation }
+  }
+  if (raw.potions && typeof raw.potions === 'object') {
+    base.potions = {
+      offeringSeconds: Math.max(0, num(raw.potions.offeringSeconds, 0)),
+      obtainiumSeconds: Math.max(0, num(raw.potions.obtainiumSeconds, 0)),
+      offeringOwned: Math.max(0, Math.floor(num(raw.potions.offeringOwned, 0))),
+      obtainiumOwned: Math.max(0, Math.floor(num(raw.potions.obtainiumOwned, 0))),
+    }
+  }
 
   base.antProducers = createDefaultAntProducers()
   if (raw.antProducers && typeof raw.antProducers === 'object') {
@@ -396,7 +509,7 @@ export function applyOfflineProgress(stateInput: GameState, secondsInput: number
     }
 
     // Ants simulation
-    const antTierIds: AntProducerId[] = ['workers', 'breeders', 'metaBreeders', 'megaBreeders']
+    const antTierIds: AntProducerId[] = ANT_PRODUCERS.map((p) => p.id)
     const antCounts = state.antProducers
     const antGen = state.generatedAntProducers
     for (let i = antTierIds.length - 1; i >= 1; i--) {

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
-import { CUBE_BLESSINGS, CUBE_OPEN_COST, CUBE_UPGRADES } from '../../game/data'
+import { CUBE_BLESSINGS, CUBE_OPEN_COST, CUBE_UPGRADES, PLATONIC_UPGRADES } from '../../game/data'
 import { useGameStore } from '../../game/store'
-import { getEffects, getScalingCost, isCubeUnlocked } from '../../game/formulas'
+import { getEffects, getScaledCost, getScalingCost, isCubeUnlocked } from '../../game/formulas'
 import { Button, Card, Chip, LockHint, Panel, StatLine, useFormat } from '../ui'
 
 export default function CubeTab() {
@@ -119,6 +119,33 @@ export default function CubeTab() {
                   onClick={() => store.buyCubeUpgrade(upgrade.id)}
                 >
                   {t('common.buy')}
+                </Button>
+              </div>
+            </Card>
+          )
+        })}
+      </div>
+
+      <h3 className="font-semibold mt-6 mb-2">🔷 Platonic Upgrades</h3>
+      <div className="grid-cards">
+        {PLATONIC_UPGRADES.map((u) => {
+          const level = game.platonicUpgrades[u.id] ?? 0
+          const maxed = level >= u.maxLevel
+          const cost = getScaledCost(u.baseCost, u.costGrowth, level)
+          return (
+            <Card key={u.id}>
+              <div className="font-semibold">
+                {u.icon} {u.name} (Lv. {level}/{u.maxLevel})
+              </div>
+              <div className="muted text-xs mt-1">{u.description}</div>
+              <StatLine label={t('common.cost')} value={maxed ? 'Maxed' : `${fmt(cost)} Platonic Cubes`} />
+              <div className="mt-3">
+                <Button
+                  size="sm"
+                  disabled={maxed || game.resources.platonicCubes.lt(cost)}
+                  onClick={() => store.buyPlatonicUpgrade(u.id)}
+                >
+                  {maxed ? 'Maxed' : t('common.buy')}
                 </Button>
               </div>
             </Card>

@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Panel, Card, Button, StatLine, LockHint, useFormat } from '../ui'
 import { useGameStore } from '../../game/store'
 import { isTalismanUnlocked, getTalismanCost } from '../../game/formulas'
-import { TALISMAN_BY_ID } from '../../game/data'
+import { TALISMAN_BY_ID, TALISMAN_RARITY_NAMES } from '../../game/data'
 
 export default function TalismanTab() {
   const { t } = useTranslation()
@@ -51,6 +51,14 @@ export default function TalismanTab() {
                       disabled={!canAfford || !isUnlocked}
                     >
                       {t('talisman.upgrade')}
+                    </Button>
+                    <Button
+                      variant="gold"
+                      size="sm"
+                      onClick={() => useGameStore.getState().enhanceTalismanRarity(def.id)}
+                      disabled={(game.talismanRarity[def.id] ?? 1) >= 6}
+                    >
+                      {TALISMAN_RARITY_NAMES[(game.talismanRarity[def.id] ?? 1) - 1]} ↑
                     </Button>
                   </div>
                 </Card>

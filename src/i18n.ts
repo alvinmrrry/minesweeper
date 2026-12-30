@@ -11,8 +11,10 @@ const en = {
   tabs: {
     buildings: 'Buildings',
     upgrades: 'Upgrades',
+    research: 'Research',
     prestige: 'Prestige',
     challenges: 'Challenges',
+    corruption: 'Corruption',
     quarks: 'Quarks',
     ambrosia: 'Ambrosia',
     runes: 'Runes',
@@ -21,6 +23,7 @@ const en = {
     hepteract: 'Hepteract',
     singularity: 'Singularity',
     ants: 'Ants',
+    achievements: 'Achievements',
     settings: 'Settings',
   },
   common: {
@@ -307,8 +310,10 @@ const zh = {
   tabs: {
     buildings: '建筑',
     upgrades: '升级',
+    research: '研究',
     prestige: '声望',
     challenges: '挑战',
+    corruption: '腐化',
     quarks: '夸克',
     ambrosia: '仙馔',
     runes: '符文',
@@ -317,6 +322,7 @@ const zh = {
     hepteract: '七面体',
     singularity: '奇点',
     ants: '蚂蚁',
+    achievements: '成就',
     settings: '设置',
   },
   common: {
@@ -603,8 +609,10 @@ const ru = {
   tabs: {
     buildings: 'Здания',
     upgrades: 'Улучшения',
+    research: 'Исследования',
     prestige: 'Престиж',
     challenges: 'Испытания',
+    corruption: 'Порча',
     quarks: 'Кварки',
     ambrosia: 'Амброзия',
     runes: 'Руны',
@@ -613,6 +621,7 @@ const ru = {
     hepteract: 'Гептеракт',
     singularity: 'Сингулярность',
     ants: 'Муравьи',
+    achievements: 'Достижения',
     settings: 'Настройки',
   },
   common: {
